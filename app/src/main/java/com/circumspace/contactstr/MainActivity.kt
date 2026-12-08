@@ -24,6 +24,10 @@ import com.circumspace.contactstr.session.SessionViewModel
 import com.circumspace.contactstr.settings.AppPrefsViewModel
 import com.circumspace.contactstr.ui.ContactstrApp
 import com.circumspace.contactstr.ui.theme.ContactstrTheme
+import com.circumspace.contactstr.ui.common.LocalSnackbarHostState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.SnackbarHostState
 
 class MainActivity : ComponentActivity() {
     private val runtimePermissions = arrayOf(
@@ -62,14 +66,16 @@ class MainActivity : ComponentActivity() {
                     val session: SessionViewModel = viewModel()
                     val contacts: ContactsViewModel = viewModel()
                     val profiles: ProfileViewModel = viewModel()
-                    ContactstrApp(
-                        session = session,
-                        contacts = contacts,
-                        profiles = profiles,
-                        isDark = dark,
-                        themeOverride = darkOverride,
-                        onCycleTheme = { prefs.cycleTheme() },
-                    )
+                    CompositionLocalProvider(LocalSnackbarHostState provides remember { SnackbarHostState() }) {
+                        ContactstrApp(
+                            session = session,
+                            contacts = contacts,
+                            profiles = profiles,
+                            isDark = dark,
+                            themeOverride = darkOverride,
+                            onCycleTheme = { prefs.cycleTheme() },
+                        )
+                    }
                 }
             }
         }

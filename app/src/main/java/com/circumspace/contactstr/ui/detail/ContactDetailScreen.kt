@@ -1,9 +1,10 @@
 package com.circumspace.contactstr.ui.detail
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -12,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import android.widget.Toast
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Message
@@ -23,7 +23,7 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Notes
+import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.QrCode2
@@ -34,7 +34,11 @@ import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
+import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -81,6 +85,8 @@ import com.circumspace.contactstr.util.sendEmail
 import com.circumspace.contactstr.util.sendSms
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.circumspace.contactstr.ui.common.AppSnackbarHost
+import com.circumspace.contactstr.ui.common.rememberSnackbarMessenger
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,6 +107,7 @@ fun ContactDetailScreen(
     }
 
     val context = LocalContext.current
+    val showMessage = rememberSnackbarMessenger()
     var showQr by remember { mutableStateOf(false) }
     var qr by remember(contact) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var qrLoading by remember(contact) { mutableStateOf(false) }
@@ -131,6 +138,7 @@ fun ContactDetailScreen(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        snackbarHost = { AppSnackbarHost() },
         topBar = {
             TopAppBar(
                 title = {},
@@ -145,11 +153,7 @@ fun ContactDetailScreen(
                     }
                     IconButton(onClick = {
                         if (contacts.toggleFavorite(setOf(contact.id)) == FavoriteOutcome.EXCEEDS_LIMIT) {
-                            Toast.makeText(
-                                context,
-                                "You can pin up to ${ContactsViewModel.MAX_FAVORITES} favorites",
-                                Toast.LENGTH_SHORT,
-                            ).show()
+                            showMessage("You can pin up to ${ContactsViewModel.MAX_FAVORITES} favorites")
                         }
                     }) {
                         if (contact.favorite) {
@@ -206,76 +210,56 @@ fun ContactDetailScreen(
                         }
                     }
                 }
-            }
-
-            if (contact.phone.isNotBlank()) {
                 // Resolve reachable messengers off the main thread (a ContactsContract query),
                 // so opening a contact never blocks the UI. Re-runs per contact.
                 val messengerLinks by produceState(
                     initialValue = emptyList<ContactsContractHelper.MessengerLink>(),
                     contact.id,
+                    contact.phone,
                 ) {
-                    value = contacts.messengerLinks(contact.id)
+                    value = if (contact.phone.isNotBlank()) contacts.messengerLinks(contact.id) else emptyList()
                 }
-                PhoneSection(contact = contact, messengerLinks = messengerLinks)
-            }
-            if (contact.email.isNotBlank()) {
-                ActionRow(
-                    icon = Icons.Filled.Email,
-                    label = "Email",
-                    value = contact.email,
-                    actionIcon = Icons.Filled.Email,
-                    actionDescription = "Email ${contact.displayName}",
-                    onAction = { context.sendEmail(contact.email) },
-                )
-            }
-            if (contact.address.isNotBlank()) {
-                LinkRow(
-                    icon = Icons.Filled.Place,
-                    label = "Address · tap to open maps",
-                    value = contact.address,
-                    onClick = { context.openMap(contact.address) },
-                )
-            }
-            if (contact.website.isNotBlank()) {
-                LinkRow(
-                    icon = Icons.Filled.Language,
-                    label = "Website",
-                    value = contact.website,
-                    onClick = { context.openWebsite(contact.website) },
-                )
-            }
-            if (contact.nostr.isNotBlank()) {
-                LinkRow(
-                    icon = Icons.Filled.AlternateEmail,
-                    label = "Nostr · tap to open profile",
-                    value = profile?.name?.takeIf { it.isNotBlank() }?.let { "$it · ${contact.nostr.take(16)}…" }
-                        ?: contact.nostr,
-                    onClick = { context.openNostr(contact.nostr) },
-                )
-            }
-            if (!profile?.nip05.isNullOrBlank()) {
-                ListItem(
-                    leadingContent = { Icon(Icons.Filled.Verified, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                    overlineContent = { Text("Verified (NIP-05)") },
-                    headlineContent = { Text(profile!!.nip05) },
-                )
-            }
-            if (contact.note.isNotBlank()) {
-                ListItem(
-                    leadingContent = { Icon(Icons.Filled.Notes, contentDescription = null) },
-                    overlineContent = { Text("Note") },
-                    headlineContent = { Text(contact.note) },
-                )
+                ContactActions(contact = contact, messengerLinks = messengerLinks)
             }
 
-            if (!contact.birthday.isNullOrBlank()) {
-                ListItem(
-                    leadingContent = { Icon(Icons.Filled.Cake, contentDescription = null) },
-                    overlineContent = { Text("Birthday") },
-                    headlineContent = { Text(BirthdayDate.display(contact.birthday)) },
-                )
-            }
+            DetailRows(
+                rows = buildList {
+                    if (contact.phone.isNotBlank()) {
+                        add(DetailRow(Icons.Filled.Phone, "Phone", contact.phone))
+                    }
+                    if (contact.email.isNotBlank()) {
+                        add(DetailRow(Icons.Filled.Email, "Email", contact.email))
+                    }
+                    if (contact.address.isNotBlank()) {
+                        add(DetailRow(Icons.Filled.Place, "Address · tap to open maps", contact.address) {
+                            context.openMap(contact.address)
+                        })
+                    }
+                    if (contact.website.isNotBlank()) {
+                        add(DetailRow(Icons.Filled.Language, "Website", contact.website) {
+                            context.openWebsite(contact.website)
+                        })
+                    }
+                    if (contact.nostr.isNotBlank()) {
+                        val value = profile?.name?.takeIf { it.isNotBlank() }
+                            ?.let { "$it · ${contact.nostr.take(16)}…" }
+                            ?: contact.nostr
+                        add(DetailRow(Icons.Filled.AlternateEmail, "Nostr · tap to open profile", value) {
+                            context.openNostr(contact.nostr)
+                        })
+                    }
+                    profile?.nip05?.takeIf { it.isNotBlank() }?.let { nip05 ->
+                        add(DetailRow(Icons.Filled.Verified, "Verified (NIP-05)", nip05, highlightIcon = true))
+                    }
+                    if (contact.note.isNotBlank()) {
+                        add(DetailRow(Icons.AutoMirrored.Filled.Notes, "Note", contact.note))
+                    }
+                    contact.birthday?.takeIf { it.isNotBlank() }?.let { birthday ->
+                        add(DetailRow(Icons.Filled.Cake, "Birthday", BirthdayDate.display(birthday)))
+                    }
+                },
+            )
+            Spacer(Modifier.height(24.dp))
         }
     }
 
@@ -287,7 +271,7 @@ fun ContactDetailScreen(
             text = {
                 val qrBitmap = qr
                 if (qrLoading) {
-                    androidx.compose.material3.CircularProgressIndicator()
+                    androidx.compose.material3.LoadingIndicator()
                 } else if (qrBitmap != null) {
                     Image(
                         bitmap = qrBitmap.asImageBitmap(),
@@ -321,103 +305,116 @@ private fun ContactPhoto(contact: Contact, profilePicture: String?, size: Int) {
     }
 }
 
-/**
- * Phone field with a Call action, then messaging shortcuts: SMS always, plus a chip per messenger
- * the contact is *actually reachable on* — detected from the data rows WhatsApp / Telegram / Signal
- * write onto the aggregated system contact (only present for registered numbers). [messengerLinks]
- * is resolved off the main thread by the caller, so composition never blocks.
- */
+/** One field on the detail screen; [onClick] makes the whole row open an external app. */
+private data class DetailRow(
+    val icon: ImageVector,
+    val label: String,
+    val value: String,
+    val highlightIcon: Boolean = false,
+    val onClick: (() -> Unit)? = null,
+)
+
 @Composable
-private fun PhoneSection(
-    contact: Contact,
-    messengerLinks: List<ContactsContractHelper.MessengerLink>,
-) {
-    val context = LocalContext.current
-    ListItem(
-        leadingContent = { Icon(Icons.Filled.Phone, contentDescription = null) },
-        overlineContent = { Text("Phone") },
-        headlineContent = { Text(contact.phone) },
-        trailingContent = {
-            IconButton(onClick = { context.dialNumber(contact.phone) }) {
+private fun DetailRows(rows: List<DetailRow>) {
+    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+        rows.forEachIndexed { index, row ->
+            val shapes = ListItemDefaults.segmentedShapes(index = index, count = rows.size)
+            val modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap)
+            val colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+            val leading: @Composable () -> Unit = {
                 Icon(
-                    Icons.Filled.Call,
-                    contentDescription = "Call ${contact.displayName}",
-                    tint = MaterialTheme.colorScheme.primary,
+                    row.icon,
+                    contentDescription = null,
+                    tint = if (row.highlightIcon) MaterialTheme.colorScheme.primary else LocalContentColor.current,
                 )
             }
-        },
-    )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            // Align the chips under the headline, past the list item's leading icon column.
-            .padding(start = 56.dp, end = 16.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        AssistChip(
-            onClick = { context.sendSms(contact.phone) },
-            leadingIcon = {
-                Icon(
-                    Icons.AutoMirrored.Filled.Message,
-                    contentDescription = null,
-                    modifier = Modifier.size(AssistChipDefaults.IconSize),
-                )
-            },
-            label = { Text("SMS") },
-        )
-        messengerLinks.forEach { link ->
-            AssistChip(
-                onClick = { context.openMessengerData(link.dataId, link.mimeType) },
-                leadingIcon = {
-                    Icon(
-                        Icons.AutoMirrored.Filled.Chat,
-                        contentDescription = null,
-                        modifier = Modifier.size(AssistChipDefaults.IconSize),
-                    )
-                },
-                label = { Text(link.messenger.label) },
-            )
+            val overline: @Composable () -> Unit = { Text(row.label) }
+            val onClick = row.onClick
+            if (onClick != null) {
+                SegmentedListItem(
+                    onClick = onClick,
+                    shapes = shapes,
+                    modifier = modifier,
+                    colors = colors,
+                    leadingContent = leading,
+                    overlineContent = overline,
+                    trailingContent = {
+                        Icon(
+                            Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    },
+                ) { Text(row.value) }
+            } else {
+                SegmentedListItem(
+                    shapes = shapes,
+                    modifier = modifier,
+                    colors = colors,
+                    leadingContent = leading,
+                    overlineContent = overline,
+                ) { Text(row.value) }
+            }
         }
     }
 }
 
-/** A field with a trailing action button (call / email). */
+/**
+ * Call, Message and Email as one button group, then a chip per messenger the contact is
+ * *actually reachable on* — detected from the data rows WhatsApp / Telegram / Signal write onto
+ * the aggregated system contact (only present for registered numbers).
+ */
 @Composable
-private fun ActionRow(
-    icon: ImageVector,
-    label: String,
-    value: String,
-    actionIcon: ImageVector,
-    actionDescription: String,
-    onAction: () -> Unit,
+private fun ContactActions(
+    contact: Contact,
+    messengerLinks: List<ContactsContractHelper.MessengerLink>,
 ) {
-    ListItem(
-        leadingContent = { Icon(icon, contentDescription = null) },
-        overlineContent = { Text(label) },
-        headlineContent = { Text(value) },
-        trailingContent = {
-            IconButton(onClick = onAction) {
-                Icon(actionIcon, contentDescription = actionDescription, tint = MaterialTheme.colorScheme.primary)
+    val context = LocalContext.current
+    val hasPhone = contact.phone.isNotBlank()
+    val hasEmail = contact.email.isNotBlank()
+    if (!hasPhone && !hasEmail) return
+    ButtonGroup(
+        overflowIndicator = { ButtonGroupDefaults.OverflowIndicator(it) },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+    ) {
+        if (hasPhone) {
+            clickableItem(
+                onClick = { context.dialNumber(contact.phone) },
+                label = "Call",
+                icon = { Icon(Icons.Filled.Call, contentDescription = null) },
+                weight = 1f,
+            )
+            clickableItem(
+                onClick = { context.sendSms(contact.phone) },
+                label = "Message",
+                icon = { Icon(Icons.AutoMirrored.Filled.Message, contentDescription = null) },
+                weight = 1f,
+            )
+        }
+        if (hasEmail) {
+            clickableItem(
+                onClick = { context.sendEmail(contact.email) },
+                label = "Email",
+                icon = { Icon(Icons.Filled.Email, contentDescription = null) },
+                weight = 1f,
+            )
+        }
+    }
+    if (messengerLinks.isNotEmpty()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            messengerLinks.forEach { link ->
+                AssistChip(
+                    onClick = { context.openMessengerData(link.dataId, link.mimeType) },
+                    leadingIcon = {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Chat,
+                            contentDescription = null,
+                            modifier = Modifier.size(AssistChipDefaults.IconSize),
+                        )
+                    },
+                    label = { Text(link.messenger.label) },
+                )
             }
-        },
-    )
-}
-
-/** A whole-row-tappable field that opens an external app (maps / browser / Nostr). */
-@Composable
-private fun LinkRow(
-    icon: ImageVector,
-    label: String,
-    value: String,
-    onClick: () -> Unit,
-) {
-    ListItem(
-        modifier = Modifier.clickable(onClick = onClick),
-        leadingContent = { Icon(icon, contentDescription = null) },
-        overlineContent = { Text(label) },
-        headlineContent = { Text(value) },
-        trailingContent = {
-            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        },
-    )
+        }
+    }
 }

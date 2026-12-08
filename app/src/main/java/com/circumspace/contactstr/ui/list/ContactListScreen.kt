@@ -1,9 +1,7 @@
 package com.circumspace.contactstr.ui.list
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -42,8 +40,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -74,7 +72,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import android.widget.Toast
 import com.circumspace.contactstr.crypto.NostrIdentity
 import com.circumspace.contactstr.data.ContactsViewModel
 import com.circumspace.contactstr.data.ContactListItem
@@ -85,11 +82,13 @@ import com.circumspace.contactstr.domain.NostrProfile
 import com.circumspace.contactstr.ui.common.ContactAvatar
 import com.circumspace.contactstr.ui.common.IdentityAvatar
 import kotlinx.coroutines.launch
+import com.circumspace.contactstr.ui.common.AppSnackbarHost
+import com.circumspace.contactstr.ui.common.rememberSnackbarMessenger
 
 /** A list element: section header or contact row. */
 private sealed interface ListEntry {
     data class Header(val title: String) : ListEntry
-    data class Row(val item: ContactListItem) : ListEntry
+    data class Row(val item: ContactListItem, val index: Int, val count: Int) : ListEntry
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -113,6 +112,7 @@ fun ContactListScreen(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val showMessage = rememberSnackbarMessenger()
 
     // Warm the profile cache for any contacts linked to a Nostr identity, so their avatars
     // appear in the list. ensureProfile is idempotent + cached, and the list reacts to updates.
@@ -164,6 +164,7 @@ fun ContactListScreen(
     ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
+            snackbarHost = { AppSnackbarHost() },
             topBar = {
                 if (selectionMode) {
                     TopAppBar(
@@ -244,11 +245,7 @@ fun ContactListScreen(
                         FloatingActionButton(
                             onClick = {
                                 when (contacts.toggleFavorite(selected.keys.toSet())) {
-                                    FavoriteOutcome.EXCEEDS_LIMIT -> Toast.makeText(
-                                        context,
-                                        "You can pin up to ${ContactsViewModel.MAX_FAVORITES} favorites",
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
+                                    FavoriteOutcome.EXCEEDS_LIMIT -> showMessage("You can pin up to ${ContactsViewModel.MAX_FAVORITES} favorites")
                                     else -> clearSelection()
                                 }
                             },
@@ -288,10 +285,10 @@ fun ContactListScreen(
                         buildList {
                             if (favorites.isNotEmpty()) {
                                 add(ListEntry.Header("Favorites"))
-                                favorites.forEach { add(ListEntry.Row(it)) }
+                                favorites.forEachIndexed { i, it -> add(ListEntry.Row(it, i, favorites.size)) }
                                 add(ListEntry.Header("All contacts"))
                             }
-                            others.forEach { add(ListEntry.Row(it)) }
+                            others.forEachIndexed { i, it -> add(ListEntry.Row(it, i, others.size)) }
                         }
                     }
                     LazyColumn(
@@ -313,6 +310,8 @@ fun ContactListScreen(
                                     contact = entry.item.contact,
                                     profilePicture = profilePictureFor(entry.item, profileCache),
                                     isSelected = selected.containsKey(entry.item.contact.id),
+                                    index = entry.index,
+                                    count = entry.count,
                                     onClick = {
                                         if (selectionMode) toggle(entry.item.contact.id) else onOpen(entry.item.contact.id)
                                     },
@@ -426,17 +425,22 @@ private fun ColumnScope.AppDrawer(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ContactRow(
     contact: Contact,
     profilePicture: String?,
     isSelected: Boolean,
+    index: Int,
+    count: Int,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    ListItem(
-        headlineContent = { Text(contact.displayName) },
+    SegmentedListItem(
+        selected = isSelected,
+        onClick = onClick,
+        onLongClick = onLongClick,
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
+        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         supportingContent = {
             val sub = contact.phone.ifBlank { contact.email }
             if (sub.isNotBlank()) Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -462,17 +466,15 @@ private fun ContactRow(
         } else {
             null
         },
-        colors = if (isSelected) {
-            ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-        } else {
-            ListItemDefaults.colors()
-        },
         // Fixed height (M3 two-line list item): rows never resize when supporting text is absent
         // or an avatar pops in, so neighbours don't shift during startup.
         modifier = Modifier
-            .height(CONTACT_ROW_HEIGHT_DP.dp)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-    )
+            .padding(horizontal = 16.dp)
+            .padding(bottom = ListItemDefaults.SegmentedGap)
+            .height(CONTACT_ROW_HEIGHT_DP.dp),
+    ) {
+        Text(contact.displayName)
+    }
 }
 
 /** Uniform contact row height (dp) — the Material 3 two-line list item height. */

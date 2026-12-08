@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
@@ -88,6 +89,7 @@ import com.circumspace.contactstr.data.nostr.Nip05Verifier
 import com.circumspace.contactstr.ui.common.LetterAvatar
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.circumspace.contactstr.ui.common.AppSnackbarHost
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -221,6 +223,7 @@ fun AddEditContactScreen(
 
     Scaffold(
         modifier = Modifier.fillMaxWidth(),
+        snackbarHost = { AppSnackbarHost() },
         topBar = {
             TopAppBar(
                 title = { Text(if (existing == null) "New contact" else "Edit contact") },
@@ -303,7 +306,7 @@ fun AddEditContactScreen(
                         modifier = Modifier.size(120.dp).clip(CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CircularProgressIndicator()
+                        LoadingIndicator()
                     }
                 }
                 Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = CircleShape) {

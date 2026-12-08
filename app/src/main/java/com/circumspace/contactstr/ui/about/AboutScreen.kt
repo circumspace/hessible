@@ -2,7 +2,7 @@ package com.circumspace.contactstr.ui.about
 
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -51,6 +51,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.circumspace.contactstr.R
+import com.circumspace.contactstr.ui.common.AppSnackbarHost
+import com.circumspace.contactstr.ui.common.rememberSnackbarMessenger
 
 private const val APP_VERSION = "0.1.0"
 private const val AUTHOR = "hermeticvm"
@@ -63,6 +65,7 @@ private const val MONERO_ADDRESS = "8AuPVyudY9hRedjkRzCisrDq5rnzbUvCTckcQr5dUaGW
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val showMessage = rememberSnackbarMessenger()
     val clipboard = LocalClipboardManager.current
     val appName = stringResource(R.string.app_name)
     var showCredits by remember { mutableStateOf(false) }
@@ -74,6 +77,7 @@ fun AboutScreen(onBack: () -> Unit) {
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        snackbarHost = { AppSnackbarHost() },
         topBar = {
             TopAppBar(
                 title = { Text("About") },
@@ -174,7 +178,7 @@ fun AboutScreen(onBack: () -> Unit) {
                                     .weight(1f)
                                     .clickable {
                                         if (open("lightning:$LIGHTNING_ADDRESS").isFailure) {
-                                            Toast.makeText(context, "No Lightning app found", Toast.LENGTH_SHORT).show()
+                                            showMessage("No Lightning app found")
                                         }
                                     },
                                 verticalAlignment = Alignment.CenterVertically,
@@ -185,7 +189,7 @@ fun AboutScreen(onBack: () -> Unit) {
                             }
                             IconButton(onClick = {
                                 clipboard.setText(AnnotatedString(LIGHTNING_ADDRESS))
-                                Toast.makeText(context, "Lightning address copied", Toast.LENGTH_SHORT).show()
+                                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) showMessage("Lightning address copied")
                             }) {
                                 Icon(Icons.Filled.ContentCopy, contentDescription = "Copy Lightning address")
                             }
@@ -199,7 +203,7 @@ fun AboutScreen(onBack: () -> Unit) {
                                     .weight(1f)
                                     .clickable {
                                         if (open("monero:$MONERO_ADDRESS").isFailure) {
-                                            Toast.makeText(context, "No Monero app found", Toast.LENGTH_SHORT).show()
+                                            showMessage("No Monero app found")
                                         }
                                     },
                                 verticalAlignment = Alignment.CenterVertically,
@@ -219,7 +223,7 @@ fun AboutScreen(onBack: () -> Unit) {
                             }
                             IconButton(onClick = {
                                 clipboard.setText(AnnotatedString(MONERO_ADDRESS))
-                                Toast.makeText(context, "Monero address copied", Toast.LENGTH_SHORT).show()
+                                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) showMessage("Monero address copied")
                             }) {
                                 Icon(Icons.Filled.ContentCopy, contentDescription = "Copy Monero address")
                             }

@@ -1,7 +1,6 @@
 package com.circumspace.contactstr.ui.settings
 
 import android.text.format.DateUtils
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -78,6 +77,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.circumspace.contactstr.ui.common.AppSnackbarHost
+import com.circumspace.contactstr.ui.common.rememberSnackbarMessenger
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,6 +103,7 @@ fun SettingsScreen(
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+    val showMessage = rememberSnackbarMessenger()
     var showWipeConfirm by remember { mutableStateOf(false) }
     var showPasteDialog by remember { mutableStateOf(false) }
     var showDeviceDialog by remember { mutableStateOf(false) }
@@ -122,11 +124,7 @@ fun SettingsScreen(
                     }.isSuccess
                 }
                 transferInProgress = false
-                Toast.makeText(
-                    context,
-                    if (ok) "Exported ${contacts.size} contacts" else "Export failed",
-                    Toast.LENGTH_SHORT,
-                ).show()
+                showMessage(if (ok) "Exported ${contacts.size} contacts" else "Export failed")
             }
         }
     }
@@ -144,12 +142,13 @@ fun SettingsScreen(
                 }
                 val count = onImport(imported)
                 transferInProgress = false
-                Toast.makeText(context, "Imported $count contacts", Toast.LENGTH_SHORT).show()
+                showMessage("Imported $count contacts")
             }
         }
     }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        snackbarHost = { AppSnackbarHost() },
         topBar = {
             TopAppBar(
                 title = { Text("Settings") },
@@ -321,7 +320,7 @@ fun SettingsScreen(
             existingNames = contacts.map { it.displayName.trim().lowercase() }.toSet(),
             onImport = onImport,
             onImported = { count ->
-                Toast.makeText(context, "Imported $count contacts", Toast.LENGTH_SHORT).show()
+                showMessage("Imported $count contacts")
                 showPasteDialog = false
             },
             onDismiss = { showPasteDialog = false },
@@ -333,7 +332,7 @@ fun SettingsScreen(
             existingNames = contacts.map { it.displayName.trim().lowercase() }.toSet(),
             onImport = onImport,
             onImported = { count ->
-                Toast.makeText(context, "Imported $count contacts", Toast.LENGTH_SHORT).show()
+                showMessage("Imported $count contacts")
                 showDeviceDialog = false
             },
             onDismiss = { showDeviceDialog = false },

@@ -2,7 +2,6 @@ package com.circumspace.contactstr.ui
 
 import android.app.Activity
 import android.content.Intent
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -13,7 +12,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.Composable
@@ -51,6 +50,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.circumspace.contactstr.ui.signin.SignInScreen
+import com.circumspace.contactstr.ui.common.rememberSnackbarMessenger
 
 private object Routes {
     const val SIGN_IN = "signin"
@@ -80,7 +80,7 @@ fun ContactstrApp(
 
     if (!restored) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
+            LoadingIndicator()
         }
         return
     }
@@ -127,6 +127,7 @@ fun ContactstrApp(
     // --- Amber / NIP-55 external signer wiring ---
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val showMessage = rememberSnackbarMessenger()
     val amberAvailable = remember { isExternalSignerInstalled(context) }
 
     // Delivers foreground signer-prompt results back to the active external signer.
@@ -174,11 +175,7 @@ fun ContactstrApp(
                     .ifEmpty { PasteImport.parse(content).mapNotNull { it.contact } }
             }
             val count = contacts.upsertAll(imported)
-            Toast.makeText(
-                context,
-                if (count == 0) "No contact found in QR code" else "Imported $count contact(s)",
-                Toast.LENGTH_SHORT,
-            ).show()
+            showMessage(if (count == 0) "No contact found in QR code" else "Imported $count contact(s)")
         }
     }
     val onScanQr = {
