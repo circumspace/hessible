@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -103,6 +104,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     var showWipeConfirm by remember { mutableStateOf(false) }
     var showPasteDialog by remember { mutableStateOf(false) }
+    var showDeviceDialog by remember { mutableStateOf(false) }
     var transferInProgress by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -246,10 +248,19 @@ fun SettingsScreen(
                     Icon(Icons.Filled.ContentPaste, contentDescription = null)
                     Text("  Paste contacts")
                 }
+                OutlinedButton(
+                    onClick = { showDeviceDialog = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !transferInProgress,
+                ) {
+                    Icon(Icons.Filled.PhoneAndroid, contentDescription = null)
+                    Text("  Import from this phone")
+                }
                 Text(
                     "Export all contacts to a vCard (.vcf) file, import from one exported by " +
-                        "another app, or paste plain text (one contact per line: name, phone, " +
-                        "email). Imported contacts sync to your relays.",
+                        "another app, paste plain text (one contact per line: name, phone, " +
+                        "email), or copy the contacts other apps keep on this phone (Samsung, SIM, " +
+                        "Google). Imported contacts sync to your relays.",
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
@@ -314,6 +325,18 @@ fun SettingsScreen(
                 showPasteDialog = false
             },
             onDismiss = { showPasteDialog = false },
+        )
+    }
+
+    if (showDeviceDialog) {
+        DeviceImportDialog(
+            existingNames = contacts.map { it.displayName.trim().lowercase() }.toSet(),
+            onImport = onImport,
+            onImported = { count ->
+                Toast.makeText(context, "Imported $count contacts", Toast.LENGTH_SHORT).show()
+                showDeviceDialog = false
+            },
+            onDismiss = { showDeviceDialog = false },
         )
     }
 }
