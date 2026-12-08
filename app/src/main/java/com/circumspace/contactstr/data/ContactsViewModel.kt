@@ -1,7 +1,14 @@
 package com.circumspace.contactstr.data
 
+import android.Manifest
 import android.accounts.Account
 import android.app.Application
+import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.ContactsContract
+import androidx.core.content.ContextCompat
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -12,6 +19,7 @@ import com.circumspace.contactstr.data.blob.ImageProcessing
 import com.circumspace.contactstr.data.nostr.LocalRelayProbe
 import com.circumspace.contactstr.data.nostr.SyncManager
 import com.circumspace.contactstr.data.nostr.SyncState
+import com.circumspace.contactstr.data.persistence.AutoImportStore
 import com.circumspace.contactstr.data.persistence.BlossomServerStore
 import com.circumspace.contactstr.data.persistence.ContactStore
 import com.circumspace.contactstr.data.persistence.OutboxStore
@@ -21,6 +29,7 @@ import com.circumspace.contactstr.domain.Contact
 import com.circumspace.contactstr.domain.ContactPhoto
 import com.circumspace.contactstr.sync.BirthdayCalendarHelper
 import com.circumspace.contactstr.sync.ContactsContractHelper
+import com.circumspace.contactstr.sync.DeviceContactsReader
 import com.vitorpamplona.quartz.nip19Bech32.decodePublicKeyAsHexOrNull
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +38,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -72,6 +84,11 @@ class ContactsViewModel(app: Application) : AndroidViewModel(app) {
     private val blobStore = BlossomBlobStore()
     private val ccHelper = ContactsContractHelper(app)
     private val birthdayCalendar = BirthdayCalendarHelper(app)
+    private val autoImportStore = AutoImportStore(app)
+    private val deviceReader = DeviceContactsReader(app)
+    private val autoImportMutex = Mutex()
+    private var contactsObserver: ContentObserver? = null
+    private var autoImportJob: Job? = null
     @Volatile private var owner: String? = null
     private var identity: NostrIdentity? = null
     private var sync: SyncManager? = null
@@ -129,6 +146,14 @@ class ContactsViewModel(app: Application) : AndroidViewModel(app) {
     private val _relays = MutableStateFlow<List<RelayConfig>>(emptyList())
     val relays: StateFlow<List<RelayConfig>> = _relays.asStateFlow()
 
+    /** Auto-import of contacts that other apps add on this phone, for the signed-in owner. */
+    private val _autoImport = MutableStateFlow(AutoImportStore.State())
+    val autoImport: StateFlow<AutoImportStore.State> = _autoImport.asStateFlow()
+
+    /** Emits how many contacts an auto-import run copied, when it copied any. */
+    private val _autoImported = MutableSharedFlow<Int>(extraBufferCapacity = 1)
+    val autoImported: SharedFlow<Int> = _autoImported.asSharedFlow()
+
     /** Blossom servers that encrypted contact photos are uploaded to (mirrored across all of them). */
     private val _blossomServers = MutableStateFlow<List<String>>(emptyList())
     val blossomServers: StateFlow<List<String>> = _blossomServers.asStateFlow()
@@ -160,6 +185,8 @@ class ContactsViewModel(app: Application) : AndroidViewModel(app) {
             alive.sortedBy { it.displayName.lowercase() }
         }
 
+        _autoImport.value = withContext(Dispatchers.IO) { autoImportStore.load(ownerPubkey) }
+
         // Load (or seed) the relay set, then start sync against the enabled relays.
         _relays.value = withContext(Dispatchers.IO) {
             if (relayStore.exists()) relayStore.load()
@@ -183,6 +210,8 @@ class ContactsViewModel(app: Application) : AndroidViewModel(app) {
             syncReady.complete(Unit)
         }
         detectLocalRelay()
+        updateContactsObserver()
+        runAutoImport()
     }
 
     /** (Re)start relay sync against the currently-enabled relays. */
@@ -245,6 +274,8 @@ class ContactsViewModel(app: Application) : AndroidViewModel(app) {
         _contacts.value = emptyList()
         _relays.value = emptyList()
         _syncState.value = SyncState()
+        _autoImport.value = AutoImportStore.State()
+        updateContactsObserver()
     }
 
     // ── Relay management ─────────────────────────────────────────────────────
@@ -354,10 +385,92 @@ class ContactsViewModel(app: Application) : AndroidViewModel(app) {
             ccHelper.fullSync(account(ownerPubkey), emptyList())
             birthdayCalendar.sync(emptyList())
             store.delete(ownerPubkey)
+            autoImportStore.delete(ownerPubkey)
             outboxStore.clear()
         }
         _contacts.value = emptyList()
         _syncState.value = SyncState()
+        _autoImport.value = AutoImportStore.State()
+        updateContactsObserver()
+    }
+
+    // ── Auto-import from other contacts apps ─────────────────────────────────
+
+    /** Turns auto-import on for [accounts], or off when [accounts] is null. */
+    fun setAutoImport(accounts: Set<DeviceContactImport.AccountKey>?) {
+        val ownerPubkey = owner ?: return
+        val next = if (accounts == null) {
+            _autoImport.value.copy(enabled = false)
+        } else {
+            _autoImport.value.copy(enabled = true, accounts = accounts)
+        }
+        _autoImport.value = next
+        viewModelScope.launch(Dispatchers.IO) { autoImportStore.save(ownerPubkey, next) }
+        updateContactsObserver()
+        runAutoImport()
+    }
+
+    /**
+     * Copies contacts from the watched accounts that auto-import hasn't handled yet. Contacts whose
+     * name is already in Hessible are skipped, and nothing is merged into existing contacts.
+     */
+    fun runAutoImport() {
+        val ownerPubkey = owner ?: return
+        if (!_autoImport.value.enabled || !canReadContacts()) return
+        updateContactsObserver()
+        viewModelScope.launch {
+            autoImportMutex.withLock {
+                val state = _autoImport.value
+                if (owner != ownerPubkey || !state.enabled) return@withLock
+                val snapshot = withContext(Dispatchers.IO) { runCatching { deviceReader.read() }.getOrNull() }
+                    ?: return@withLock
+                val fresh = DeviceContactImport.rawIdsIn(snapshot, state.accounts) - state.handledRawIds
+                if (fresh.isEmpty()) return@withLock
+                val existingNames = _contacts.value.mapTo(HashSet()) { it.displayName.trim().lowercase() }
+                val candidates = withContext(Dispatchers.Default) {
+                    DeviceContactImport.assemble(snapshot, state.accounts, onlyRawIds = fresh)
+                        .filter { existingNames.add(it.displayName.trim().lowercase()) }
+                }
+                val next = state.copy(handledRawIds = state.handledRawIds + fresh)
+                _autoImport.value = next
+                withContext(Dispatchers.IO) { autoImportStore.save(ownerPubkey, next) }
+                val count = upsertAll(candidates)
+                if (count > 0) _autoImported.tryEmit(count)
+            }
+        }
+    }
+
+    private fun canReadContacts(): Boolean =
+        ContextCompat.checkSelfPermission(getApplication(), Manifest.permission.READ_CONTACTS) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun updateContactsObserver() {
+        val resolver = getApplication<Application>().contentResolver
+        val wanted = owner != null && _autoImport.value.enabled && canReadContacts()
+        if (wanted && contactsObserver == null) {
+            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) {
+                    autoImportJob?.cancel()
+                    autoImportJob = viewModelScope.launch {
+                        delay(AUTO_IMPORT_DEBOUNCE_MS)
+                        runAutoImport()
+                    }
+                }
+            }
+            runCatching {
+                resolver.registerContentObserver(ContactsContract.RawContacts.CONTENT_URI, true, observer)
+                contactsObserver = observer
+            }
+        } else if (!wanted) {
+            contactsObserver?.let(resolver::unregisterContentObserver)
+            contactsObserver = null
+            autoImportJob?.cancel()
+        }
+    }
+
+    override fun onCleared() {
+        contactsObserver?.let(getApplication<Application>().contentResolver::unregisterContentObserver)
+        contactsObserver = null
     }
 
     /**
@@ -542,6 +655,9 @@ class ContactsViewModel(app: Application) : AndroidViewModel(app) {
 
         /** Window to coalesce rapid local saves (e.g. a startup sync burst) into one write. */
         private const val PERSIST_DEBOUNCE_MS = 400L
+
+        /** Contacts apps write in bursts; one read of the phone's contacts after they settle. */
+        private const val AUTO_IMPORT_DEBOUNCE_MS = 2_000L
     }
 }
 

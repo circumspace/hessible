@@ -79,6 +79,37 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.circumspace.contactstr.ui.common.AppSnackbarHost
 import com.circumspace.contactstr.ui.common.rememberSnackbarMessenger
+import com.circumspace.contactstr.data.persistence.AutoImportStore
+import com.circumspace.contactstr.data.DeviceContactImport
+import androidx.compose.material3.Surface
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import com.circumspace.contactstr.ui.common.AvatarShape
+import com.circumspace.contactstr.ui.about.rememberAppVersion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.filled.ImportExport
+
+enum class SettingsPage(val route: String, val title: String) {
+    HUB("settings", "Settings"),
+    CONTACTS("settings/contacts", "Import & export"),
+    RELAYS("settings/relays", "Relays & photo servers"),
+    APPEARANCE("settings/appearance", "Appearance"),
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,6 +128,16 @@ fun SettingsScreen(
     onAddBlossomServer: (String) -> Unit,
     onRemoveBlossomServer: (String) -> Unit,
     onImport: suspend (List<Contact>) -> Int,
+    autoImport: AutoImportStore.State,
+    onSetAutoImport: (Set<DeviceContactImport.AccountKey>?) -> Unit,
+    avatarShape: AvatarShape,
+    onSetAvatarShape: (AvatarShape) -> Unit,
+    themeOverride: Boolean?,
+    onSetTheme: (Boolean?) -> Unit,
+    page: SettingsPage,
+    onOpen: (SettingsPage) -> Unit,
+    onOpenAbout: () -> Unit,
+    onOpenCredits: () -> Unit,
     onSignOut: () -> Unit,
     onWipeAndSignOut: () -> Unit,
     onBack: () -> Unit,
@@ -107,6 +148,7 @@ fun SettingsScreen(
     var showWipeConfirm by remember { mutableStateOf(false) }
     var showPasteDialog by remember { mutableStateOf(false) }
     var showDeviceDialog by remember { mutableStateOf(false) }
+    var showAutoImportDialog by remember { mutableStateOf(false) }
     var transferInProgress by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -151,7 +193,7 @@ fun SettingsScreen(
         snackbarHost = { AppSnackbarHost() },
         topBar = {
             TopAppBar(
-                title = { Text("Settings") },
+                title = { Text(page.title) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -164,127 +206,188 @@ fun SettingsScreen(
             modifier = Modifier
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            Section("Identity") {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        IdentityAvatar(npub = identity?.npub, size = 48, pictureUrl = identityPicture)
-                        Text("Public key (npub)", style = MaterialTheme.typography.labelMedium)
-                        SelectionContainer {
-                            Text(
-                                identity?.npub ?: "—",
-                                fontFamily = FontFamily.Monospace,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        OutlinedButton(onClick = {
-                            identity?.npub?.let { clipboard.setText(AnnotatedString(it)) }
-                        }) {
-                            Icon(Icons.Filled.ContentCopy, contentDescription = null)
-                            Text("  Copy npub")
-                        }
+            when (page) {
+                SettingsPage.HUB -> {
+                    AccountHeader(
+                        npub = identity?.npub,
+                        pictureUrl = identityPicture,
+                        onCopy = { identity?.npub?.let { clipboard.setText(AnnotatedString(it)) } },
+                    )
+                    SettingsGroup("Contacts") {
+                        SettingsRow(
+                            index = 0, count = 1,
+                            icon = Icons.Filled.ImportExport,
+                            headline = "Import & export",
+                            supporting = "vCard, paste, this phone · Auto-import " + if (autoImport.enabled) "on" else "off",
+                            onClick = { onOpen(SettingsPage.CONTACTS) },
+                        )
+                    }
+                    SettingsGroup("Relays") {
+                        RelayStatusRow(syncState, index = 0, count = 2, onClick = { onOpen(SettingsPage.RELAYS) })
+                        SettingsRow(
+                            index = 1, count = 2,
+                            icon = Icons.Filled.Lan,
+                            headline = "Manage relays",
+                            supporting = "${relays.size} relays · ${blossomServers.size} photo servers",
+                            onClick = { onOpen(SettingsPage.RELAYS) },
+                        )
+                    }
+                    SettingsGroup("Appearance") {
+                        SettingsRow(
+                            index = 0, count = 1,
+                            icon = Icons.Outlined.Palette,
+                            headline = "Theme & photo shape",
+                            supporting = "${themeLabel(themeOverride)} · ${avatarShape.label}",
+                            onClick = { onOpen(SettingsPage.APPEARANCE) },
+                        )
+                    }
+                    SettingsGroup("About") {
+                        SettingsRow(
+                            index = 0, count = 2,
+                            icon = Icons.Outlined.Info,
+                            headline = "About Hessible",
+                            supporting = "Version ${rememberAppVersion()} · support the project",
+                            onClick = onOpenAbout,
+                        )
+                        SettingsRow(
+                            index = 1, count = 2,
+                            icon = Icons.Outlined.FavoriteBorder,
+                            headline = "Credits",
+                            supporting = "Author and source code",
+                            onClick = onOpenCredits,
+                        )
+                    }
+                    SettingsGroup("Account") {
+                        SettingsRow(
+                            index = 0, count = 2,
+                            icon = Icons.AutoMirrored.Filled.Logout,
+                            headline = "Sign out",
+                            supporting = "Contacts stay on your relays",
+                            onClick = onSignOut,
+                            opensPage = false,
+                        )
+                        SettingsRow(
+                            index = 1, count = 2,
+                            icon = Icons.Filled.DeleteForever,
+                            headline = "Sign out & erase local data",
+                            supporting = "Removes every contact from this phone",
+                            onClick = { showWipeConfirm = true },
+                            opensPage = false,
+                            danger = true,
+                        )
                     }
                 }
-            }
 
-            Section("Sync") {
-                SyncCard(syncState)
-                Text(
-                    "Contacts are stored as NIP-44-encrypted kind-30078 events, replicated in full " +
-                        "to every enabled relay below.",
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
-
-            Section("Relays") {
-                RelaySection(
-                    relays = relays,
-                    connected = syncState.relays.filter { it.connected }.map { it.url }.toSet(),
-                    onAddRelay = onAddRelay,
-                    onRemoveRelay = onRemoveRelay,
-                    onToggleRelay = onToggleRelay,
-                    onSetDurability = onSetDurability,
-                    onDetectLocalRelay = onDetectLocalRelay,
-                )
-            }
-
-            Section("Photo storage (Blossom)") {
-                BlossomSection(
-                    servers = blossomServers,
-                    onAddServer = onAddBlossomServer,
-                    onRemoveServer = onRemoveBlossomServer,
-                )
-            }
-
-            Section("Backup") {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = { exporter.launch("contactstr.vcf") },
-                        modifier = Modifier.weight(1f),
-                        enabled = contacts.isNotEmpty() && !transferInProgress,
-                    ) {
-                        Icon(Icons.Filled.Upload, contentDescription = null)
-                        Text("  Export")
+                SettingsPage.CONTACTS -> PagePadding {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { exporter.launch("contactstr.vcf") },
+                            modifier = Modifier.weight(1f),
+                            enabled = contacts.isNotEmpty() && !transferInProgress,
+                        ) {
+                            Icon(Icons.Filled.Upload, contentDescription = null)
+                            Text("  Export")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                importer.launch(arrayOf("text/x-vcard", "text/vcard", "text/directory", "text/plain", "*/*"))
+                            },
+                            modifier = Modifier.weight(1f),
+                            enabled = !transferInProgress,
+                        ) {
+                            Icon(Icons.Filled.Download, contentDescription = null)
+                            Text("  Import")
+                        }
                     }
                     OutlinedButton(
-                        onClick = {
-                            importer.launch(arrayOf("text/x-vcard", "text/vcard", "text/directory", "text/plain", "*/*"))
-                        },
-                        modifier = Modifier.weight(1f),
+                        onClick = { showPasteDialog = true },
+                        modifier = Modifier.fillMaxWidth(),
                         enabled = !transferInProgress,
                     ) {
-                        Icon(Icons.Filled.Download, contentDescription = null)
-                        Text("  Import")
+                        Icon(Icons.Filled.ContentPaste, contentDescription = null)
+                        Text("  Paste contacts")
+                    }
+                    OutlinedButton(
+                        onClick = { showDeviceDialog = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !transferInProgress,
+                    ) {
+                        Icon(Icons.Filled.PhoneAndroid, contentDescription = null)
+                        Text("  Import from this phone")
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = autoImport.enabled,
+                                role = Role.Switch,
+                                onValueChange = { on -> if (on) showAutoImportDialog = true else onSetAutoImport(null) },
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Auto-import phone contacts", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                if (autoImport.enabled) {
+                                    "From " + autoImport.accounts.joinToString { DeviceContactImport.label(it) }
+                                } else {
+                                    "Copy contacts that other apps add on this phone"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = autoImport.enabled, onCheckedChange = null)
+                    }
+                    Text(
+                        "Export all contacts to a vCard (.vcf) file, import from one exported by " +
+                            "another app, paste plain text (one contact per line: name, phone, " +
+                            "email), or copy the contacts other apps keep on this phone (Samsung, SIM, " +
+                            "Google). Imported contacts sync to your relays.",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+
+                SettingsPage.RELAYS -> PagePadding {
+                    Section("Status") {
+                        SyncCard(syncState)
+                        Text(
+                            "Contacts are stored as NIP-44-encrypted kind-30078 events, replicated in full " +
+                                "to every enabled relay below.",
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                    Section("Relays") {
+                        RelaySection(
+                            relays = relays,
+                            connected = syncState.relays.filter { it.connected }.map { it.url }.toSet(),
+                            onAddRelay = onAddRelay,
+                            onRemoveRelay = onRemoveRelay,
+                            onToggleRelay = onToggleRelay,
+                            onSetDurability = onSetDurability,
+                            onDetectLocalRelay = onDetectLocalRelay,
+                        )
+                    }
+                    Section("Photo storage (Blossom)") {
+                        BlossomSection(
+                            servers = blossomServers,
+                            onAddServer = onAddBlossomServer,
+                            onRemoveServer = onRemoveBlossomServer,
+                        )
                     }
                 }
-                OutlinedButton(
-                    onClick = { showPasteDialog = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !transferInProgress,
-                ) {
-                    Icon(Icons.Filled.ContentPaste, contentDescription = null)
-                    Text("  Paste contacts")
-                }
-                OutlinedButton(
-                    onClick = { showDeviceDialog = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !transferInProgress,
-                ) {
-                    Icon(Icons.Filled.PhoneAndroid, contentDescription = null)
-                    Text("  Import from this phone")
-                }
-                Text(
-                    "Export all contacts to a vCard (.vcf) file, import from one exported by " +
-                        "another app, paste plain text (one contact per line: name, phone, " +
-                        "email), or copy the contacts other apps keep on this phone (Samsung, SIM, " +
-                        "Google). Imported contacts sync to your relays.",
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
 
-            OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
-                Text("  Sign out")
-            }
-
-            Section("Danger zone") {
-                OutlinedButton(
-                    onClick = { showWipeConfirm = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) {
-                    Icon(Icons.Filled.DeleteForever, contentDescription = null)
-                    Text("  Sign out & erase local data")
+                SettingsPage.APPEARANCE -> PagePadding {
+                    Section("Theme") {
+                        ThemePicker(themeOverride, onSetTheme)
+                    }
+                    Section("Contact photo shape") {
+                        AvatarShapePicker(selected = avatarShape, onSelect = onSetAvatarShape)
+                    }
                 }
-                Text(
-                    "Removes every contact from this phone and deletes the encrypted local copy, " +
-                        "then signs out. Events already published to relays can’t be guaranteed " +
-                        "deleted — but they’re NIP-44 encrypted, so they stay unreadable by anyone " +
-                        "without your nsec.",
-                    style = MaterialTheme.typography.labelSmall,
-                )
             }
         }
     }
@@ -324,6 +427,17 @@ fun SettingsScreen(
                 showPasteDialog = false
             },
             onDismiss = { showPasteDialog = false },
+        )
+    }
+
+    if (showAutoImportDialog) {
+        AutoImportDialog(
+            initiallySelected = autoImport.accounts,
+            onEnable = { accounts ->
+                onSetAutoImport(accounts)
+                showAutoImportDialog = false
+            },
+            onDismiss = { showAutoImportDialog = false },
         )
     }
 
@@ -677,10 +791,208 @@ private fun Durability.label(): String = when (this) {
     Durability.LOCAL -> "Local"
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AvatarShapePicker(selected: AvatarShape, onSelect: (AvatarShape) -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        AvatarShape.entries.forEach { option ->
+            val isSelected = option == selected
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(option) })
+                    .padding(4.dp),
+            ) {
+                Surface(
+                    shape = option.toShape(),
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    if (isSelected) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
+                        }
+                    }
+                }
+                Text(
+                    option.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall)
         content()
+    }
+}
+
+@Composable
+private fun PagePadding(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun AccountHeader(npub: String?, pictureUrl: String?, onCopy: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IdentityAvatar(npub = npub, size = 56, pictureUrl = pictureUrl)
+        Column(modifier = Modifier.weight(1f).padding(start = 16.dp)) {
+            Text("Your public key", style = MaterialTheme.typography.labelMedium)
+            Text(
+                npub?.let { it.take(14) + "…" + it.takeLast(8) } ?: "—",
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        IconButton(onClick = onCopy, enabled = npub != null) {
+            Icon(Icons.Filled.ContentCopy, contentDescription = "Copy npub")
+        }
+    }
+}
+
+@Composable
+private fun SettingsGroup(title: String, rows: @Composable () -> Unit) {
+    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 8.dp, bottom = 8.dp),
+        )
+        rows()
+    }
+}
+
+@Composable
+private fun SettingsRow(
+    index: Int,
+    count: Int,
+    icon: ImageVector,
+    headline: String,
+    supporting: String,
+    onClick: () -> Unit,
+    opensPage: Boolean = true,
+    danger: Boolean = false,
+) {
+    val tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+    SegmentedListItem(
+        onClick = onClick,
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
+        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        leadingContent = { Icon(icon, contentDescription = null, tint = tint) },
+        supportingContent = { Text(supporting, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        trailingContent = if (!opensPage) null else {
+            { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) }
+        },
+        modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap),
+    ) {
+        Text(headline, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified)
+    }
+}
+
+private enum class RelayHealth { CONNECTING, ALL, SOME, NONE }
+
+private fun relayHealth(state: SyncState): RelayHealth {
+    val total = state.relays.size
+    val connected = state.relays.count { it.connected }
+    return when {
+        total == 0 -> RelayHealth.CONNECTING
+        connected == total -> RelayHealth.ALL
+        connected > 0 -> RelayHealth.SOME
+        else -> RelayHealth.NONE
+    }
+}
+
+@Composable
+private fun RelayStatusRow(state: SyncState, index: Int, count: Int, onClick: () -> Unit) {
+    val health = relayHealth(state)
+    val total = state.relays.size
+    val connected = state.relays.count { it.connected }
+    val lastSync = state.lastSyncAtMs?.let {
+        DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.SECOND_IN_MILLIS).toString()
+    } ?: "never"
+    SegmentedListItem(
+        onClick = onClick,
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
+        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        leadingContent = { StatusDot(health) },
+        supportingContent = {
+            Text(
+                "Synced $lastSync · ${state.pendingWrites} pending",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        trailingContent = if (state.syncing) {
+            { LoadingIndicator(modifier = Modifier.size(24.dp)) }
+        } else {
+            null
+        },
+        modifier = Modifier
+            .padding(bottom = ListItemDefaults.SegmentedGap)
+            .semantics(mergeDescendants = true) {},
+    ) {
+        Text(
+            when (health) {
+                RelayHealth.CONNECTING -> "Connecting to relays…"
+                RelayHealth.NONE -> "No relays connected"
+                else -> "$connected of $total relays connected"
+            },
+        )
+    }
+}
+
+@Composable
+private fun StatusDot(health: RelayHealth) {
+    val color = when (health) {
+        RelayHealth.ALL -> StatusGreen
+        RelayHealth.SOME -> StatusAmber
+        RelayHealth.NONE -> MaterialTheme.colorScheme.error
+        RelayHealth.CONNECTING -> MaterialTheme.colorScheme.outline
+    }
+    Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.size(12.dp).background(color, CircleShape))
+    }
+}
+
+private val StatusGreen = Color(0xFF34A853)
+private val StatusAmber = Color(0xFFF9AB00)
+
+private fun themeLabel(dark: Boolean?): String = when (dark) {
+    null -> "System theme"
+    false -> "Light theme"
+    true -> "Dark theme"
+}
+
+@Composable
+private fun ThemePicker(dark: Boolean?, onSelect: (Boolean?) -> Unit) {
+    val options = listOf<Pair<Boolean?, String>>(null to "System", false to "Light", true to "Dark")
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        options.forEachIndexed { i, (value, label) ->
+            SegmentedButton(
+                selected = dark == value,
+                onClick = { onSelect(value) },
+                shape = SegmentedButtonDefaults.itemShape(index = i, count = options.size),
+            ) {
+                Text(label)
+            }
+        }
     }
 }

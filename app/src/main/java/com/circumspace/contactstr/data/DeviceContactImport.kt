@@ -5,7 +5,7 @@ import com.circumspace.contactstr.sync.ContactsContractHelper
 
 /**
  * Turns contacts owned by other accounts on the phone (Samsung "Phone", SIM, Google, …) into
- * Hessible [Contact]s for a one-time copy. Android merges raw contacts of the same person across
+ * Hessible [Contact]s, for the one-time copy and for auto-import. Android merges raw contacts of the same person across
  * accounts into one aggregate contact, so everything here is keyed by that aggregate id: one
  * person ticked in two accounts becomes one Hessible contact. Aggregates that already contain a
  * Hessible raw contact are skipped, which keeps a rerun from importing them again.
@@ -13,7 +13,7 @@ import com.circumspace.contactstr.sync.ContactsContractHelper
 object DeviceContactImport {
     data class AccountKey(val type: String?, val name: String?)
 
-    data class RawEntry(val contactId: Long, val account: AccountKey)
+    data class RawEntry(val rawId: Long, val contactId: Long, val account: AccountKey)
 
     enum class Field { NAME, PHONE, EMAIL, ADDRESS, WEBSITE, NOTE, BIRTHDAY }
 
@@ -71,19 +71,44 @@ object DeviceContactImport {
         }
     }
 
-    fun assemble(snapshot: Snapshot, selected: Set<AccountKey>): List<Contact> {
+    /**
+     * Contacts from the [selected] accounts that Hessible doesn't hold yet. With [onlyRawIds], only
+     * people that one of those raw contacts belongs to are considered.
+     */
+    fun assemble(
+        snapshot: Snapshot,
+        selected: Set<AccountKey>,
+        onlyRawIds: Set<Long>? = null,
+    ): List<Contact> {
         val linked = linkedContactIds(snapshot)
         val chosen = snapshot.rawContacts
             .filter { it.account in selected && isImportable(it.account) && it.contactId !in linked }
+            .filter { onlyRawIds == null || it.rawId in onlyRawIds }
             .map { it.contactId }
             .distinct()
-        val rowsByContact = snapshot.rows
-            .filter { it.account in selected && it.value.isNotBlank() }
-            .groupBy { it.contactId }
+        val rowsByContact = rowsByContact(snapshot, selected)
         return chosen.mapNotNull { id ->
             toContact(rowsByContact[id].orEmpty(), snapshot.displayNames[id])
         }
     }
+
+    /**
+     * Raw contact ids in the [selected] accounts that would import as a named contact, which
+     * auto-import records as handled. A raw contact still without a name is left out, because
+     * contact apps can write a new person in several steps.
+     */
+    fun rawIdsIn(snapshot: Snapshot, selected: Set<AccountKey>): Set<Long> {
+        val rowsByContact = rowsByContact(snapshot, selected)
+        return snapshot.rawContacts
+            .filter { it.account in selected && isImportable(it.account) }
+            .filter { toContact(rowsByContact[it.contactId].orEmpty(), snapshot.displayNames[it.contactId]) != null }
+            .mapTo(HashSet()) { it.rawId }
+    }
+
+    private fun rowsByContact(snapshot: Snapshot, selected: Set<AccountKey>): Map<Long, List<Row>> =
+        snapshot.rows
+            .filter { it.account in selected && it.value.isNotBlank() }
+            .groupBy { it.contactId }
 
     fun label(key: AccountKey): String = when {
         key.type == SAMSUNG_LOCAL_TYPE -> "Samsung phone"

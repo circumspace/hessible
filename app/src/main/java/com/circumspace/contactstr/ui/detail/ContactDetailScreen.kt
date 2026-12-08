@@ -87,6 +87,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.circumspace.contactstr.ui.common.AppSnackbarHost
 import com.circumspace.contactstr.ui.common.rememberSnackbarMessenger
+import com.circumspace.contactstr.ui.common.LocalAvatarShape
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -298,7 +299,7 @@ private fun ContactPhoto(contact: Contact, profilePicture: String?, size: Int) {
             model = model,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.size(size.dp).clip(CircleShape),
+            modifier = Modifier.size(size.dp).clip(LocalAvatarShape.current),
         )
     } else {
         LetterAvatar(seed = contact.displayName, label = contact.initials, size = size)

@@ -42,6 +42,8 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.circumspace.contactstr.session.SessionViewModel
 import com.circumspace.contactstr.ui.about.AboutScreen
+import com.circumspace.contactstr.ui.about.CreditsScreen
+import com.circumspace.contactstr.ui.settings.SettingsPage
 import com.circumspace.contactstr.ui.detail.AddEditContactScreen
 import com.circumspace.contactstr.ui.detail.ContactDetailScreen
 import com.circumspace.contactstr.ui.list.ContactListScreen
@@ -51,6 +53,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.circumspace.contactstr.ui.signin.SignInScreen
 import com.circumspace.contactstr.ui.common.rememberSnackbarMessenger
+import com.circumspace.contactstr.ui.common.AvatarShape
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavBackStackEntry
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.AnimatedContentScope
 
 private object Routes {
     const val SIGN_IN = "signin"
@@ -58,8 +72,8 @@ private object Routes {
     const val ADD = "add"
     const val DETAIL = "detail/{contactId}"
     const val EDIT = "edit/{contactId}"
-    const val SETTINGS = "settings"
     const val ABOUT = "about"
+    const val CREDITS = "credits"
 
     fun detail(contactId: String) = "detail/$contactId"
     fun edit(contactId: String) = "edit/$contactId"
@@ -72,7 +86,9 @@ fun ContactstrApp(
     profiles: ProfileViewModel,
     isDark: Boolean,
     themeOverride: Boolean?,
-    onCycleTheme: () -> Unit,
+    onSetTheme: (Boolean?) -> Unit,
+    avatarShape: AvatarShape,
+    onSetAvatarShape: (AvatarShape) -> Unit,
 ) {
     val navController = rememberNavController()
     val identity by session.identity.collectAsStateWithLifecycle()
@@ -91,7 +107,10 @@ fun ContactstrApp(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) contacts.retrySync()
+            if (event == Lifecycle.Event.ON_RESUME) {
+                contacts.retrySync()
+                contacts.runAutoImport()
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -115,6 +134,7 @@ fun ContactstrApp(
     val identityPicture = ownerProfile?.picture?.takeIf { it.isNotBlank() }
     val relays by contacts.relays.collectAsStateWithLifecycle()
     val blossomServers by contacts.blossomServers.collectAsStateWithLifecycle()
+    val autoImport by contacts.autoImport.collectAsStateWithLifecycle()
     // Stored (non-derived) categories across all contacts — suggestions in the category editor.
     val suggestedCategories = remember(contactList) {
         contactList.flatMap { it.categories }
@@ -178,6 +198,11 @@ fun ContactstrApp(
             showMessage(if (count == 0) "No contact found in QR code" else "Imported $count contact(s)")
         }
     }
+    LaunchedEffect(contacts) {
+        contacts.autoImported.collect { count ->
+            showMessage(if (count == 1) "Imported 1 new contact from this phone" else "Imported $count new contacts from this phone")
+        }
+    }
     val onScanQr = {
         scanLauncher.launch(
             ScanOptions()
@@ -202,8 +227,10 @@ fun ContactstrApp(
         exitTransition = { navPushExit() },
         popEnterTransition = { navPopEnter() },
         popExitTransition = { navPopExit() },
+        predictivePopEnterTransition = { navPopEnter() },
+        predictivePopExitTransition = { navPopExit() },
     ) {
-        composable(Routes.SIGN_IN) {
+        screen(Routes.SIGN_IN) {
             SignInScreen(
                 session = session,
                 amberAvailable = amberAvailable,
@@ -216,23 +243,20 @@ fun ContactstrApp(
             )
         }
 
-        composable(Routes.LIST) {
+        screen(Routes.LIST) {
             ContactListScreen(
                 contacts = contacts,
                 profiles = profiles,
                 identity = identity,
                 identityPicture = identityPicture,
-                themeOverride = themeOverride,
-                onCycleTheme = onCycleTheme,
                 onScanQr = onScanQr,
                 onAdd = { navController.navigate(Routes.ADD) },
                 onOpen = { id -> navController.navigate(Routes.detail(id)) },
-                onSettings = { navController.navigate(Routes.SETTINGS) },
-                onAbout = { navController.navigate(Routes.ABOUT) },
+                onSettings = { navController.navigate(SettingsPage.HUB.route) },
             )
         }
 
-        composable(Routes.ADD) {
+        screen(Routes.ADD) {
             AddEditContactScreen(
                 existing = null,
                 profiles = profiles,
@@ -243,7 +267,7 @@ fun ContactstrApp(
             )
         }
 
-        composable(Routes.DETAIL) { entry ->
+        screen(Routes.DETAIL) { entry ->
             val id = entry.arguments?.getString("contactId").orEmpty()
             ContactDetailScreen(
                 contacts = contacts,
@@ -254,7 +278,7 @@ fun ContactstrApp(
             )
         }
 
-        composable(Routes.EDIT) { entry ->
+        screen(Routes.EDIT) { entry ->
             val id = entry.arguments?.getString("contactId")
             val existing = id?.let { contacts.get(it) }
             AddEditContactScreen(
@@ -271,44 +295,60 @@ fun ContactstrApp(
             )
         }
 
-        composable(Routes.SETTINGS) {
-            SettingsScreen(
-                identity = identity,
-                identityPicture = identityPicture,
-                syncState = syncState,
-                contacts = contactList,
-                relays = relays,
-                blossomServers = blossomServers,
-                onAddRelay = { contacts.addRelay(it) },
-                onRemoveRelay = { contacts.removeRelay(it) },
-                onToggleRelay = { url, enabled -> contacts.setRelayEnabled(url, enabled) },
-                onSetDurability = { url, d -> contacts.setRelayDurability(url, d) },
-                onDetectLocalRelay = { contacts.detectLocalRelay() },
-                onAddBlossomServer = { contacts.addBlossomServer(it) },
-                onRemoveBlossomServer = { contacts.removeBlossomServer(it) },
-                onImport = { imported -> contacts.upsertAll(imported) },
-                onSignOut = {
-                    scope.launch {
-                        contacts.closeSession()
-                        session.signOut()
-                        navController.navigate(Routes.SIGN_IN) { popUpTo(0) }
-                    }
-                },
-                onWipeAndSignOut = {
-                    // Erase the device-local footprint first (needs the active owner still set),
-                    // then sign out (clears the key and removes the Android account).
-                    scope.launch {
-                        contacts.wipeLocalData()
-                        session.signOut()
-                        navController.navigate(Routes.SIGN_IN) { popUpTo(0) }
-                    }
-                },
-                onBack = { navController.popBackStack() },
-            )
+        SettingsPage.entries.forEach { page ->
+            screen(page.route) {
+                SettingsScreen(
+                    identity = identity,
+                    identityPicture = identityPicture,
+                    syncState = syncState,
+                    contacts = contactList,
+                    relays = relays,
+                    blossomServers = blossomServers,
+                    onAddRelay = { contacts.addRelay(it) },
+                    onRemoveRelay = { contacts.removeRelay(it) },
+                    onToggleRelay = { url, enabled -> contacts.setRelayEnabled(url, enabled) },
+                    onSetDurability = { url, d -> contacts.setRelayDurability(url, d) },
+                    onDetectLocalRelay = { contacts.detectLocalRelay() },
+                    onAddBlossomServer = { contacts.addBlossomServer(it) },
+                    onRemoveBlossomServer = { contacts.removeBlossomServer(it) },
+                    onImport = { imported -> contacts.upsertAll(imported) },
+                    autoImport = autoImport,
+                    onSetAutoImport = { contacts.setAutoImport(it) },
+                    avatarShape = avatarShape,
+                    onSetAvatarShape = onSetAvatarShape,
+                    themeOverride = themeOverride,
+                    onSetTheme = onSetTheme,
+                    page = page,
+                    onOpen = { navController.navigate(it.route) },
+                    onOpenAbout = { navController.navigate(Routes.ABOUT) },
+                    onOpenCredits = { navController.navigate(Routes.CREDITS) },
+                    onSignOut = {
+                        scope.launch {
+                            contacts.closeSession()
+                            session.signOut()
+                            navController.navigate(Routes.SIGN_IN) { popUpTo(0) }
+                        }
+                    },
+                    onWipeAndSignOut = {
+                        // Erase the device-local footprint first (needs the active owner still set),
+                        // then sign out (clears the key and removes the Android account).
+                        scope.launch {
+                            contacts.wipeLocalData()
+                            session.signOut()
+                            navController.navigate(Routes.SIGN_IN) { popUpTo(0) }
+                        }
+                    },
+                    onBack = { navController.popBackStack() },
+                )
+            }
         }
 
-        composable(Routes.ABOUT) {
+        screen(Routes.ABOUT) {
             AboutScreen(onBack = { navController.popBackStack() })
+        }
+
+        screen(Routes.CREDITS) {
+            CreditsScreen(onBack = { navController.popBackStack() })
         }
     }
 }
@@ -324,10 +364,46 @@ private fun navPushExit() =
     slideOutHorizontally(tween(NAV_ANIM_MS, easing = FastOutSlowInEasing)) { fullWidth -> -fullWidth / 4 } +
         fadeOut(tween(NAV_ANIM_MS))
 
+// Back is seekable: the system back gesture scrubs these specs by swipe progress, and a released
+// swipe plays the rest. The first half shrinks the page under the finger; the second half slides
+// it off the screen. NavHost uses the predictive variants for the gesture and the plain ones for
+// the back button, so both get the same motion.
+private const val NAV_POP_MS = 400
+private const val NAV_POP_SCALE = 0.9f
+private val NAV_POP_CORNER = 28.dp
+private val NAV_POP_SHADOW = 12.dp
+
+private val FirstHalf = Easing { t -> (t * 2f).coerceAtMost(1f) }
+private val SecondHalfAccelerating = Easing { t ->
+    val u = ((t - 0.5f) * 2f).coerceAtLeast(0f)
+    u * u
+}
+
 private fun navPopEnter() =
-    slideInHorizontally(tween(NAV_ANIM_MS, easing = FastOutSlowInEasing)) { fullWidth -> -fullWidth / 4 } +
-        fadeIn(tween(NAV_ANIM_MS))
+    slideInHorizontally(tween(NAV_POP_MS, easing = LinearEasing)) { fullWidth -> -fullWidth / 10 }
 
 private fun navPopExit() =
-    slideOutHorizontally(tween(NAV_ANIM_MS, easing = FastOutSlowInEasing)) { fullWidth -> fullWidth } +
-        fadeOut(tween(NAV_ANIM_MS))
+    scaleOut(tween(NAV_POP_MS, easing = FirstHalf), targetScale = NAV_POP_SCALE) +
+        slideOutHorizontally(tween(NAV_POP_MS, easing = SecondHalfAccelerating)) { fullWidth -> fullWidth }
+
+/** A destination whose page gets rounded corners while it leaves, matching the shrinking back preview. */
+private fun NavGraphBuilder.screen(
+    route: String,
+    content: @Composable AnimatedContentScope.(NavBackStackEntry) -> Unit,
+) = composable(route) { entry ->
+    val corner by transition.animateDp(
+        transitionSpec = { tween(NAV_POP_MS, easing = FirstHalf) },
+        label = "pageCorner",
+    ) { state -> if (state == EnterExitState.PostExit) NAV_POP_CORNER else 0.dp }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                shape = RoundedCornerShape(corner)
+                clip = corner > 0.dp
+                shadowElevation = (corner / NAV_POP_CORNER) * NAV_POP_SHADOW.toPx()
+            },
+    ) {
+        content(entry)
+    }
+}

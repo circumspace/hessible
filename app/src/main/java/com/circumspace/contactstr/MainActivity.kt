@@ -28,6 +28,7 @@ import com.circumspace.contactstr.ui.common.LocalSnackbarHostState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.SnackbarHostState
+import com.circumspace.contactstr.ui.common.LocalAvatarShape
 
 class MainActivity : ComponentActivity() {
     private val runtimePermissions = arrayOf(
@@ -50,6 +51,7 @@ class MainActivity : ComponentActivity() {
             val prefs: AppPrefsViewModel = viewModel()
             val darkOverride by prefs.darkOverride.collectAsStateWithLifecycle()
             val dark = darkOverride ?: isSystemInDarkTheme()
+            val avatarShape by prefs.avatarShape.collectAsStateWithLifecycle()
 
             // Keep the system bar icons legible: light icons on a dark app theme and vice versa.
             // Must track the in-app theme override, not just the system setting.
@@ -66,14 +68,19 @@ class MainActivity : ComponentActivity() {
                     val session: SessionViewModel = viewModel()
                     val contacts: ContactsViewModel = viewModel()
                     val profiles: ProfileViewModel = viewModel()
-                    CompositionLocalProvider(LocalSnackbarHostState provides remember { SnackbarHostState() }) {
+                    CompositionLocalProvider(
+                        LocalSnackbarHostState provides remember { SnackbarHostState() },
+                        LocalAvatarShape provides avatarShape.toShape(),
+                    ) {
                         ContactstrApp(
                             session = session,
                             contacts = contacts,
                             profiles = profiles,
                             isDark = dark,
                             themeOverride = darkOverride,
-                            onCycleTheme = { prefs.cycleTheme() },
+                            onSetTheme = prefs::setTheme,
+                            avatarShape = avatarShape,
+                            onSetAvatarShape = prefs::setAvatarShape,
                         )
                     }
                 }

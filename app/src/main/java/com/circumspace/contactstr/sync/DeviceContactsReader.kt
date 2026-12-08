@@ -32,6 +32,7 @@ class DeviceContactsReader(private val context: Context) {
             while (c.moveToNext()) {
                 if (c.isNull(1)) continue
                 rawById[c.getLong(0)] = DeviceContactImport.RawEntry(
+                    rawId = c.getLong(0),
                     contactId = c.getLong(1),
                     account = AccountKey(c.stringOrNull(2), c.stringOrNull(3)),
                 )

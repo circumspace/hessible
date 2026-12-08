@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.circumspace.contactstr.domain.Contact
 import kotlin.math.abs
+import androidx.compose.ui.graphics.drawOutline
 
 /**
  * A circular letter avatar with a color derived deterministically from [seed]. Used both for the
@@ -34,7 +35,7 @@ fun LetterAvatar(
 ) {
     val hue = (abs(seed.hashCode()) % 360).toFloat()
     val bg = Color.hsl(hue, 0.5f, 0.55f)
-    Surface(color = bg, shape = CircleShape, modifier = modifier.size(size.dp)) {
+    Surface(color = bg, shape = LocalAvatarShape.current, modifier = modifier.size(size.dp)) {
         Box(contentAlignment = Alignment.Center) {
             Text(text = label, color = Color.White, style = MaterialTheme.typography.titleMedium)
         }
@@ -57,7 +58,7 @@ fun IdentityAvatar(
             model = pictureUrl,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = modifier.size(size.dp).clip(CircleShape),
+            modifier = modifier.size(size.dp).clip(LocalAvatarShape.current),
         )
     } else {
         val label = npub?.removePrefix("npub1")?.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
@@ -90,7 +91,7 @@ fun ContactAvatar(
                 model = model,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = m.size(size.dp).clip(CircleShape),
+                modifier = m.size(size.dp).clip(LocalAvatarShape.current),
             )
         } else {
             LetterAvatar(seed = contact.displayName, label = contact.initials, modifier = m, size = size)
@@ -103,6 +104,7 @@ fun ContactAvatar(
     }
 
     val halo = MaterialTheme.colorScheme.primary
+    val shape = LocalAvatarShape.current
     Box(modifier = modifier.size(size.dp), contentAlignment = Alignment.Center) {
         avatar(Modifier)
         // Inward halo drawn in a single cached pass (no clip layer, no per-frame Brush alloc):
@@ -114,10 +116,10 @@ fun ContactAvatar(
                     1.0f to halo.copy(alpha = 0.45f),
                 )
                 val strokeWidth = 1.5.dp.toPx()
-                val ringRadius = this.size.minDimension / 2f - strokeWidth / 2f
+                val outline = shape.createOutline(this.size, layoutDirection, this)
                 onDrawBehind {
-                    drawCircle(glow)
-                    drawCircle(halo, radius = ringRadius, style = Stroke(strokeWidth))
+                    drawOutline(outline, glow)
+                    drawOutline(outline, halo, style = Stroke(strokeWidth))
                 }
             },
         )

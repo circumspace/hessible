@@ -90,6 +90,7 @@ import com.circumspace.contactstr.ui.common.LetterAvatar
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.circumspace.contactstr.ui.common.AppSnackbarHost
+import com.circumspace.contactstr.ui.common.LocalAvatarShape
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -275,41 +276,40 @@ fun AddEditContactScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // Tappable photo (placeholder until one is chosen).
-            Box(
-                modifier = Modifier
-                    .padding(bottom = 8.dp)
-                    .clip(CircleShape)
-                    .clickable {
-                        pickPhoto.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            val choosePhoto = {
+                pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+            Box(modifier = Modifier.padding(bottom = 8.dp), contentAlignment = Alignment.BottomEnd) {
+                Box(modifier = Modifier.clip(LocalAvatarShape.current).clickable(onClick = choosePhoto)) {
+                    val model: Any? = localPreview ?: photo ?: existing?.photoUri
+                    if (model != null) {
+                        AsyncImage(
+                            model = model,
+                            contentDescription = "Contact photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(120.dp).clip(LocalAvatarShape.current),
                         )
-                    },
-                contentAlignment = Alignment.BottomEnd,
-            ) {
-                val model: Any? = localPreview ?: photo ?: existing?.photoUri
-                if (model != null) {
-                    AsyncImage(
-                        model = model,
-                        contentDescription = "Contact photo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(120.dp).clip(CircleShape),
-                    )
-                } else {
-                    LetterAvatar(
-                        seed = name.ifBlank { "?" },
-                        label = name.trim().firstOrNull()?.uppercase() ?: "+",
-                        size = 120,
-                    )
-                }
-                if (uploading) {
-                    Box(
-                        modifier = Modifier.size(120.dp).clip(CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        LoadingIndicator()
+                    } else {
+                        LetterAvatar(
+                            seed = name.ifBlank { "?" },
+                            label = name.trim().firstOrNull()?.uppercase() ?: "+",
+                            size = 120,
+                        )
+                    }
+                    if (uploading) {
+                        Box(
+                            modifier = Modifier.size(120.dp).clip(LocalAvatarShape.current),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            LoadingIndicator()
+                        }
                     }
                 }
-                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = CircleShape) {
+                Surface(
+                    onClick = choosePhoto,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = CircleShape,
+                ) {
                     Icon(
                         Icons.Filled.PhotoCamera,
                         contentDescription = null,
@@ -498,7 +498,7 @@ private fun SuggestionRow(
                     model = profile.picture,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(40.dp).clip(CircleShape),
+                    modifier = Modifier.size(40.dp).clip(LocalAvatarShape.current),
                 )
             } else {
                 LetterAvatar(

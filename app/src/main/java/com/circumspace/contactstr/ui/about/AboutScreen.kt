@@ -1,13 +1,8 @@
 package com.circumspace.contactstr.ui.about
 
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Build
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,13 +28,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -54,7 +45,6 @@ import com.circumspace.contactstr.R
 import com.circumspace.contactstr.ui.common.AppSnackbarHost
 import com.circumspace.contactstr.ui.common.rememberSnackbarMessenger
 
-private const val APP_VERSION = "0.1.0"
 private const val AUTHOR = "hermeticvm"
 private const val NOSTR_URL = "https://njump.me/npub1rfw075gc6pc693w5v568xw4mnu7umlzpkfxmqye0cgxm7qw8tauqfck3t8"
 private const val SOURCE_URL = "https://github.com/circumspace"
@@ -68,11 +58,9 @@ fun AboutScreen(onBack: () -> Unit) {
     val showMessage = rememberSnackbarMessenger()
     val clipboard = LocalClipboardManager.current
     val appName = stringResource(R.string.app_name)
-    var showCredits by remember { mutableStateOf(false) }
-    var showSupport by remember { mutableStateOf(false) }
 
     fun open(url: String) = runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
     }
 
     Scaffold(
@@ -103,7 +91,7 @@ fun AboutScreen(onBack: () -> Unit) {
                 modifier = Modifier.size(96.dp),
             )
             Text(appName, style = MaterialTheme.typography.headlineSmall)
-            Text("Version $APP_VERSION", style = MaterialTheme.typography.labelMedium)
+            Text("Version ${rememberAppVersion()}", style = MaterialTheme.typography.labelMedium)
             Text(
                 "Your contacts, encrypted on Nostr relays — readable only by your key " +
                     "(NIP-44 encryption, stored as NIP-78 app data).",
@@ -113,53 +101,6 @@ fun AboutScreen(onBack: () -> Unit) {
 
             Spacer(Modifier.height(8.dp))
 
-            // ── Credits ──────────────────────────────────────────────────────
-            TextButton(onClick = { showCredits = !showCredits }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (showCredits) "Hide Credits" else "Show Credits", style = MaterialTheme.typography.bodyLarge)
-            }
-            AnimatedVisibility(
-                visible = showCredits,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Credits", style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-                        Spacer(Modifier.height(12.dp))
-
-                        Text("Author", style = MaterialTheme.typography.labelMedium)
-                        Text(AUTHOR, style = MaterialTheme.typography.bodyMedium)
-                        Spacer(Modifier.height(8.dp))
-
-                        Text("Follow on nostr", style = MaterialTheme.typography.labelMedium)
-                        Text(
-                            NOSTR_URL,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.clickable { open(NOSTR_URL) },
-                        )
-                        Spacer(Modifier.height(8.dp))
-
-                        Text("Source Code", style = MaterialTheme.typography.labelMedium)
-                        Text(
-                            SOURCE_URL,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.clickable { open(SOURCE_URL) },
-                        )
-                    }
-                }
-            }
-
-            // ── Support ──────────────────────────────────────────────────────
-            TextButton(onClick = { showSupport = !showSupport }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (showSupport) "Hide Support" else "Show Support", style = MaterialTheme.typography.bodyLarge)
-            }
-            AnimatedVisibility(
-                visible = showSupport,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text("Support", style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
@@ -230,7 +171,70 @@ fun AboutScreen(onBack: () -> Unit) {
                         }
                     }
                 }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CreditsScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+
+    fun open(url: String) = runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = {
+            TopAppBar(
+                title = { Text("Credits") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+        ) {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("Author", style = MaterialTheme.typography.labelMedium)
+                    Text(AUTHOR, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(8.dp))
+
+                    Text("Follow on nostr", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        NOSTR_URL,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { open(NOSTR_URL) },
+                    )
+                    Spacer(Modifier.height(8.dp))
+
+                    Text("Source Code", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        SOURCE_URL,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { open(SOURCE_URL) },
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+fun rememberAppVersion(): String {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
     }
 }

@@ -2,10 +2,12 @@ package com.circumspace.contactstr.settings
 
 import android.app.Application
 import android.content.Context
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.circumspace.contactstr.ui.common.AvatarShape
 
 /**
  * App-wide UI preferences, persisted in (non-sensitive) SharedPreferences.
@@ -16,6 +18,14 @@ class AppPrefsViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _darkOverride = MutableStateFlow(readTheme())
     val darkOverride: StateFlow<Boolean?> = _darkOverride.asStateFlow()
+
+    private val _avatarShape = MutableStateFlow(AvatarShape.fromName(prefs.getString(KEY_AVATAR_SHAPE, null)))
+    val avatarShape: StateFlow<AvatarShape> = _avatarShape.asStateFlow()
+
+    fun setAvatarShape(shape: AvatarShape) {
+        prefs.edit { putString(KEY_AVATAR_SHAPE, shape.name) }
+        _avatarShape.value = shape
+    }
 
     private fun readTheme(): Boolean? = when (prefs.getString(KEY_THEME, null)) {
         "dark" -> true
@@ -34,18 +44,8 @@ class AppPrefsViewModel(app: Application) : AndroidViewModel(app) {
         _darkOverride.value = dark
     }
 
-    /** Cycle System → Light → Dark → System. */
-    fun cycleTheme() {
-        setTheme(
-            when (_darkOverride.value) {
-                null -> false   // System → Light
-                false -> true   // Light → Dark
-                true -> null    // Dark → System
-            },
-        )
-    }
-
     private companion object {
         const val KEY_THEME = "theme"
+        const val KEY_AVATAR_SHAPE = "avatar_shape"
     }
 }

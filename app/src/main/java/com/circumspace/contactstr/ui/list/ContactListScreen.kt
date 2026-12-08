@@ -43,17 +43,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberDrawerState
-import androidx.compose.material3.DrawerValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -98,19 +92,14 @@ fun ContactListScreen(
     profiles: ProfileViewModel,
     identity: NostrIdentity?,
     identityPicture: String?,
-    themeOverride: Boolean?,
-    onCycleTheme: () -> Unit,
     onScanQr: () -> Unit,
     onAdd: () -> Unit,
     onOpen: (String) -> Unit,
     onSettings: () -> Unit,
-    onAbout: () -> Unit,
 ) {
     val listUi by contacts.contactListUi.collectAsStateWithLifecycle()
     val list = listUi.items
     val allList = listUi.allItems
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val showMessage = rememberSnackbarMessenger()
 
@@ -128,7 +117,7 @@ fun ContactListScreen(
     val clearSelection = { selected.clear() }
     val toggle = { id: String -> if (selected.remove(id) == null) selected[id] = Unit; Unit }
 
-    // Back exits selection mode before leaving the screen. Drawer stays openable as usual.
+    // Back exits selection mode before leaving the screen.
     BackHandler(enabled = selectionMode) { clearSelection() }
 
     // Search is always visible in the app bar; category chips filter with OR semantics below it.
@@ -144,180 +133,149 @@ fun ContactListScreen(
     // Every category present in the contacts (derived "nostr" included), Nostr suggested first.
     val allCategories = listUi.categories
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        // Don't let an edge-swipe open the drawer while picking contacts.
-        gesturesEnabled = !selectionMode,
-        drawerContent = {
-            ModalDrawerSheet {
-                AppDrawer(
-                    npub = identity?.npub,
-                    pictureUrl = identityPicture,
-                    themeOverride = themeOverride,
-                    onCycleTheme = onCycleTheme,
-                    onScanQr = { scope.launch { drawerState.close() }; onScanQr() },
-                    onSettings = { scope.launch { drawerState.close() }; onSettings() },
-                    onAbout = { scope.launch { drawerState.close() }; onAbout() },
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        snackbarHost = { AppSnackbarHost() },
+        topBar = {
+            if (selectionMode) {
+                TopAppBar(
+                    title = { Text("${selected.size} selected") },
+                    navigationIcon = {
+                        IconButton(onClick = clearSelection) {
+                            Icon(Icons.Filled.Close, contentDescription = "Clear selection")
+                        }
+                    },
+                    actions = {
+                        TextButton(onClick = {
+                            if (selected.size == allList.size) clearSelection()
+                            else allList.forEach { selected[it.contact.id] = Unit }
+                        }) {
+                            Text(if (selected.size == allList.size) "None" else "All")
+                        }
+                    },
+                )
+            } else {
+                TopAppBar(
+                    // The search field lives in the title slot, filling the empty space next
+                    // to the avatar/menu button so search is always one tap away.
+                    title = {
+                        OutlinedTextField(
+                            value = query,
+                             onValueChange = { query = it },
+                             modifier = Modifier
+                                 .fillMaxWidth()
+                                 .padding(start = 8.dp),
+                            singleLine = true,
+                            shape = CircleShape,
+                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                            trailingIcon = {
+                                if (query.isNotEmpty()) {
+                                    IconButton(onClick = { query = "" }) {
+                                        Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                                    }
+                                } else {
+                                    IconButton(onClick = onScanQr) {
+                                        Icon(Icons.Filled.QrCodeScanner, contentDescription = "Scan contact QR")
+                                    }
+                                }
+                            },
+                            placeholder = { Text("Search contacts") },
+                        )
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = onSettings,
+                            modifier = Modifier.semantics { contentDescription = "Settings" },
+                        ) {
+                            IdentityAvatar(npub = identity?.npub, size = 32, pictureUrl = identityPicture)
+                        }
+                    },
                 )
             }
         },
-    ) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            snackbarHost = { AppSnackbarHost() },
-            topBar = {
-                if (selectionMode) {
-                    TopAppBar(
-                        title = { Text("${selected.size} selected") },
-                        navigationIcon = {
-                            IconButton(onClick = clearSelection) {
-                                Icon(Icons.Filled.Close, contentDescription = "Clear selection")
+        floatingActionButton = {
+            // The FAB morphs with context: add a contact normally, or — while picking — a
+            // favorite toggle stacked above a delete button that carries the live count.
+            if (selectionMode) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    FloatingActionButton(
+                        onClick = {
+                            when (contacts.toggleFavorite(selected.keys.toSet())) {
+                                FavoriteOutcome.EXCEEDS_LIMIT -> showMessage("You can pin up to ${ContactsViewModel.MAX_FAVORITES} favorites")
+                                else -> clearSelection()
                             }
                         },
-                        actions = {
-                            TextButton(onClick = {
-                                if (selected.size == allList.size) clearSelection()
-                                else allList.forEach { selected[it.contact.id] = Unit }
-                            }) {
-                                Text(if (selected.size == allList.size) "None" else "All")
-                            }
-                        },
-                    )
-                } else {
-                    TopAppBar(
-                        // The search field lives in the title slot, filling the empty space next
-                        // to the avatar/menu button so search is always one tap away.
-                        title = {
-                            OutlinedTextField(
-                                value = query,
-                                 onValueChange = { query = it },
-                                 modifier = Modifier
-                                     .fillMaxWidth()
-                                     .padding(end = 8.dp),
-                                singleLine = true,
-                                shape = CircleShape,
-                                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                                trailingIcon = {
-                                    if (query.isNotEmpty()) {
-                                        IconButton(onClick = { query = "" }) {
-                                            Icon(Icons.Filled.Close, contentDescription = "Clear search")
-                                        }
-                                    }
-                                },
-                                placeholder = { Text("Search contacts") },
-                            )
-                        },
-                        navigationIcon = {
-                            // A tonal pill (avatar + chevron) reads clearly as a tappable menu button,
-                            // unlike a bare avatar sitting where users expect a hamburger.
-                            Surface(
-                                onClick = { scope.launch { drawerState.open() } },
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier
-                                    .padding(start = 8.dp)
-                                    .semantics { contentDescription = "Open menu" },
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(start = 4.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
-                                ) {
-                                    IdentityAvatar(npub = identity?.npub, size = 32, pictureUrl = identityPicture)
-                                    Icon(
-                                        Icons.Filled.KeyboardArrowDown,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        },
-                    )
-                }
-            },
-            floatingActionButton = {
-                // The FAB morphs with context: add a contact normally, or — while picking — a
-                // favorite toggle stacked above a delete button that carries the live count.
-                if (selectionMode) {
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                     ) {
-                        FloatingActionButton(
-                            onClick = {
-                                when (contacts.toggleFavorite(selected.keys.toSet())) {
-                                    FavoriteOutcome.EXCEEDS_LIMIT -> showMessage("You can pin up to ${ContactsViewModel.MAX_FAVORITES} favorites")
-                                    else -> clearSelection()
-                                }
-                            },
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                        ) {
-                            Icon(Icons.Filled.Star, contentDescription = "Toggle favorite")
-                        }
-                        ExtendedFloatingActionButton(
-                            onClick = { showDeleteConfirm = true },
-                            icon = { Icon(Icons.Filled.Delete, contentDescription = null) },
-                            text = { Text("Delete (${selected.size})") },
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        )
+                        Icon(Icons.Filled.Star, contentDescription = "Toggle favorite")
                     }
-                } else {
                     ExtendedFloatingActionButton(
-                        onClick = onAdd,
-                        icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                        text = { Text("Add contact") },
+                        onClick = { showDeleteConfirm = true },
+                        icon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                        text = { Text("Delete (${selected.size})") },
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
                     )
                 }
-            },
-        ) { padding ->
-            if (allList.isEmpty()) {
-                EmptyState(Modifier.padding(padding))
             } else {
-                // Favorites pinned to the top under their own header (cap enforced on write).
-                val favorites = list.filter { it.contact.favorite }.take(ContactsViewModel.MAX_FAVORITES)
-                val others = list.filterNot { it.contact.favorite }
-                Column(modifier = Modifier.padding(padding).fillMaxSize()) {
-                    if (allCategories.isNotEmpty()) {
-                        CategoryFilterRow(categories = allCategories, activeFilters = activeFilters)
-                    }
-                    val entries = remember(favorites, others) {
-                        buildList {
-                            if (favorites.isNotEmpty()) {
-                                add(ListEntry.Header("Favorites"))
-                                favorites.forEachIndexed { i, it -> add(ListEntry.Row(it, i, favorites.size)) }
-                                add(ListEntry.Header("All contacts"))
-                            }
-                            others.forEachIndexed { i, it -> add(ListEntry.Row(it, i, others.size)) }
+                ExtendedFloatingActionButton(
+                    onClick = onAdd,
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    text = { Text("Add contact") },
+                )
+            }
+        },
+    ) { padding ->
+        if (allList.isEmpty()) {
+            EmptyState(Modifier.padding(padding))
+        } else {
+            // Favorites pinned to the top under their own header (cap enforced on write).
+            val favorites = list.filter { it.contact.favorite }.take(ContactsViewModel.MAX_FAVORITES)
+            val others = list.filterNot { it.contact.favorite }
+            Column(modifier = Modifier.padding(padding).fillMaxSize()) {
+                if (allCategories.isNotEmpty()) {
+                    CategoryFilterRow(categories = allCategories, activeFilters = activeFilters)
+                }
+                val entries = remember(favorites, others) {
+                    buildList {
+                        if (favorites.isNotEmpty()) {
+                            add(ListEntry.Header("Favorites"))
+                            favorites.forEachIndexed { i, it -> add(ListEntry.Row(it, i, favorites.size)) }
+                            add(ListEntry.Header("All contacts"))
                         }
+                        others.forEachIndexed { i, it -> add(ListEntry.Row(it, i, others.size)) }
                     }
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(
-                            entries,
-                            key = { e ->
-                                when (e) {
-                                    is ListEntry.Header -> "header-${e.title}"
-                                    is ListEntry.Row -> e.item.contact.id
-                                }
-                            },
-                        ) { entry ->
-                            when (entry) {
-                                is ListEntry.Header -> SectionHeader(entry.title)
-                                is ListEntry.Row -> ContactRow(
-                                    contact = entry.item.contact,
-                                    profilePicture = profilePictureFor(entry.item, profileCache),
-                                    isSelected = selected.containsKey(entry.item.contact.id),
-                                    index = entry.index,
-                                    count = entry.count,
-                                    onClick = {
-                                        if (selectionMode) toggle(entry.item.contact.id) else onOpen(entry.item.contact.id)
-                                    },
-                                    onLongClick = { toggle(entry.item.contact.id) },
-                                )
+                }
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(
+                        entries,
+                        key = { e ->
+                            when (e) {
+                                is ListEntry.Header -> "header-${e.title}"
+                                is ListEntry.Row -> e.item.contact.id
                             }
+                        },
+                    ) { entry ->
+                        when (entry) {
+                            is ListEntry.Header -> SectionHeader(entry.title)
+                            is ListEntry.Row -> ContactRow(
+                                contact = entry.item.contact,
+                                profilePicture = profilePictureFor(entry.item, profileCache),
+                                isSelected = selected.containsKey(entry.item.contact.id),
+                                index = entry.index,
+                                count = entry.count,
+                                onClick = {
+                                    if (selectionMode) toggle(entry.item.contact.id) else onOpen(entry.item.contact.id)
+                                },
+                                onLongClick = { toggle(entry.item.contact.id) },
+                            )
                         }
                     }
                 }
@@ -352,76 +310,6 @@ fun ContactListScreen(
                 TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
             },
         )
-    }
-}
-
-/** Navigation drawer: identity header, nav items, and a separated theme toggle pinned to the bottom. */
-@Composable
-private fun ColumnScope.AppDrawer(
-    npub: String?,
-    pictureUrl: String?,
-    themeOverride: Boolean?,
-    onCycleTheme: () -> Unit,
-    onScanQr: () -> Unit,
-    onSettings: () -> Unit,
-    onAbout: () -> Unit,
-) {
-    Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        IdentityAvatar(npub = npub, size = 56, pictureUrl = pictureUrl)
-        Text("Signed in", style = MaterialTheme.typography.labelMedium)
-        Text(
-            npub?.take(20)?.plus("…") ?: "—",
-            style = MaterialTheme.typography.bodySmall,
-            fontFamily = FontFamily.Monospace,
-        )
-    }
-    HorizontalDivider()
-    Spacer(Modifier.height(8.dp))
-
-    NavigationDrawerItem(
-        label = { Text("Scan contact QR") },
-        icon = { Icon(Icons.Filled.QrCodeScanner, contentDescription = null) },
-        selected = false,
-        onClick = onScanQr,
-        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
-    )
-    NavigationDrawerItem(
-        label = { Text("Settings") },
-        icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
-        selected = false,
-        onClick = onSettings,
-        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
-    )
-    NavigationDrawerItem(
-        label = { Text("About") },
-        icon = { Icon(Icons.Outlined.Info, contentDescription = null) },
-        selected = false,
-        onClick = onAbout,
-        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
-    )
-
-    Spacer(Modifier.weight(1f))
-    HorizontalDivider()
-    // Theme selector cycles System → Light → Dark, so the user can always return to System.
-    val (themeIcon, themeLabel) = when (themeOverride) {
-        null -> Icons.Outlined.BrightnessAuto to "System"
-        false -> Icons.Outlined.LightMode to "Light"
-        true -> Icons.Outlined.DarkMode to "Dark"
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onCycleTheme() }
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(themeIcon, contentDescription = null)
-        Text(
-            "Theme",
-            modifier = Modifier.padding(start = 16.dp).weight(1f),
-            style = MaterialTheme.typography.labelLarge,
-        )
-        Text(themeLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     }
 }
 
