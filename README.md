@@ -35,7 +35,10 @@ Nostr relays — readable only with your key, syncable across devices, with no c
   (e.g. Citrine) for durable on-device backup.
 - **Nostr-aware** — search profiles by name, show avatars, verify NIP-05, highlight linked
   contacts, pin favorites.
-- **vCard import/export** and sign-in with a local key (nsec) or an external signer (Amber/NIP-55).
+- **Import from anywhere** — vCard files, pasted text, contact QR codes, and the contacts other
+  apps keep on the phone (Samsung, SIM, Google), with optional auto-import of new ones.
+- **Make it yours** — light, dark, or system theme, and a choice of shapes for contact photos.
+- Sign-in with a local key (nsec) or an external signer (Amber/NIP-55).
 
 ## Build
 

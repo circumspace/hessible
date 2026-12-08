@@ -16,9 +16,9 @@ android {
         applicationId = "com.circumspace.contactstr"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
+        versionCode = 4
         versionName = providers.environmentVariable("HESSIBLE_VERSION_NAME")
-            .orNull ?: "0.1.2"
+            .orNull ?: "0.2.0"
     }
 
     val signingProperties = providers.environmentVariable("HESSIBLE_KEYSTORE_FILE")
