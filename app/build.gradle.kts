@@ -7,8 +7,10 @@ plugins {
 
 android {
     namespace = "com.circumspace.contactstr"
-    // Compose 1.12.x (pulled in by material3 1.5.0-alpha) requires compiling against API 37.
-    compileSdk = 37
+    // Compose 1.13 requires compiling against API 37.1 or later.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "com.circumspace.contactstr"
