@@ -103,6 +103,17 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.filled.ImportExport
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.filled.Sync
 
 enum class SettingsPage(val route: String, val title: String) {
     HUB("settings", "Settings"),
@@ -351,33 +362,34 @@ fun SettingsScreen(
                     )
                 }
 
-                SettingsPage.RELAYS -> PagePadding {
-                    Section("Status") {
-                        SyncCard(syncState)
-                        Text(
-                            "Contacts are stored as NIP-44-encrypted kind-30078 events, replicated in full " +
-                                "to every enabled relay below.",
-                            style = MaterialTheme.typography.labelSmall,
+                SettingsPage.RELAYS -> {
+                    SettingsGroup("Status") {
+                        RelayStatusRow(syncState, index = 0, count = 2, onClick = null)
+                        InfoRow(
+                            index = 1, count = 2,
+                            icon = Icons.Filled.Sync,
+                            headline = "Published ${syncState.published} · Received ${syncState.received}",
+                            supporting = "Contact events sent to and read from relays",
                         )
                     }
-                    Section("Relays") {
-                        RelaySection(
-                            relays = relays,
-                            connected = syncState.relays.filter { it.connected }.map { it.url }.toSet(),
-                            onAddRelay = onAddRelay,
-                            onRemoveRelay = onRemoveRelay,
-                            onToggleRelay = onToggleRelay,
-                            onSetDurability = onSetDurability,
-                            onDetectLocalRelay = onDetectLocalRelay,
-                        )
-                    }
-                    Section("Photo storage (Blossom)") {
-                        BlossomSection(
-                            servers = blossomServers,
-                            onAddServer = onAddBlossomServer,
-                            onRemoveServer = onRemoveBlossomServer,
-                        )
-                    }
+                    Footnote(
+                        "Contacts are stored as NIP-44-encrypted kind-30078 events, replicated in full " +
+                            "to every enabled relay below.",
+                    )
+                    RelaySection(
+                        relays = relays,
+                        connected = syncState.relays.filter { it.connected }.map { it.url }.toSet(),
+                        onAddRelay = onAddRelay,
+                        onRemoveRelay = onRemoveRelay,
+                        onToggleRelay = onToggleRelay,
+                        onSetDurability = onSetDurability,
+                        onDetectLocalRelay = onDetectLocalRelay,
+                    )
+                    BlossomSection(
+                        servers = blossomServers,
+                        onAddServer = onAddBlossomServer,
+                        onRemoveServer = onRemoveBlossomServer,
+                    )
                 }
 
                 SettingsPage.APPEARANCE -> PagePadding {
@@ -553,36 +565,6 @@ private fun PasteImportDialog(
     )
 }
 
-@Composable
-private fun SyncCard(state: SyncState) {
-    val total = state.relays.size
-    val connected = state.relays.count { it.connected }
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (total > 0) "$connected / $total relays connected" else "Connecting…",
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f),
-                )
-                if (state.syncing) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                }
-            }
-
-            val lastSync = state.lastSyncAtMs?.let {
-                DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.SECOND_IN_MILLIS).toString()
-            } ?: "never"
-            Text("Last synced: $lastSync", style = MaterialTheme.typography.bodyMedium)
-            Text(
-                "Published ${state.published} · Received ${state.received} · Pending ${state.pendingWrites}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RelaySection(
@@ -594,68 +576,54 @@ private fun RelaySection(
     onSetDurability: (String, Durability) -> Unit,
     onDetectLocalRelay: () -> Unit,
 ) {
-    // Nudge: every enabled relay is FREE → contacts may be pruned over time.
-    val enabled = relays.filter { it.enabled }
-    if (enabled.isNotEmpty() && enabled.all { it.durability == Durability.FREE }) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-        ) {
-            Text(
-                "Your contacts are only on free relays, which may prune old data. Add a paid or " +
-                    "self-hosted relay — or run a local relay like Citrine — for durable storage.",
-                modifier = Modifier.padding(12.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-            )
-        }
-    }
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(vertical = 4.dp)) {
-            relays.forEach { relay ->
-                RelayRow(
-                    relay = relay,
-                    connected = relay.url in connected,
-                    onToggle = { onToggleRelay(relay.url, it) },
-                    onSetDurability = { onSetDurability(relay.url, it) },
-                    onRemove = { onRemoveRelay(relay.url) },
-                )
-                HorizontalDivider()
+    SettingsGroup("Relays") {
+        val enabled = relays.filter { it.enabled }
+        if (enabled.isNotEmpty() && enabled.all { it.durability == Durability.FREE }) {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            ) {
+                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.WarningAmber, contentDescription = null)
+                    Text(
+                        "Your contacts are only on free relays, which may prune old data. Add a paid or " +
+                            "self-hosted relay, or run a local relay like Citrine, for durable storage.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(start = 12.dp),
+                    )
+                }
             }
         }
-    }
-
-    var newUrl by remember { mutableStateOf("") }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        OutlinedTextField(
-            value = newUrl,
-            onValueChange = { newUrl = it },
-            modifier = Modifier.weight(1f),
-            singleLine = true,
-            placeholder = { Text("wss://relay.example.com") },
-            label = { Text("Add relay") },
+        relays.forEachIndexed { i, relay ->
+            RelayRow(
+                relay = relay,
+                connected = relay.url in connected,
+                index = i,
+                count = relays.size,
+                onToggle = { onToggleRelay(relay.url, it) },
+                onSetDurability = { onSetDurability(relay.url, it) },
+                onRemove = { onRemoveRelay(relay.url) },
+            )
+        }
+        AddUrlField(
+            placeholder = "Add relay (wss://…)",
+            addLabel = "Add relay",
+            onAdd = onAddRelay,
+            modifier = Modifier.padding(top = 8.dp),
         )
-        IconButton(
-            onClick = { onAddRelay(newUrl); newUrl = "" },
-            enabled = newUrl.isNotBlank(),
+        FilledTonalButton(
+            onClick = onDetectLocalRelay,
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
         ) {
-            Icon(Icons.Filled.Add, contentDescription = "Add relay")
+            Icon(Icons.Filled.Lan, contentDescription = null)
+            Text("  Detect local relay (Citrine)")
         }
     }
-
-    OutlinedButton(onClick = onDetectLocalRelay, modifier = Modifier.fillMaxWidth()) {
-        Icon(Icons.Filled.Lan, contentDescription = null)
-        Text("  Detect local relay (Citrine)")
-    }
-    Text(
-        "“Paid” and “self-hosted” relays are durability hints you set per relay; they help you keep " +
+    Footnote(
+        "Tap a relay to mark it paid or self-hosted. These are durability hints that help you keep " +
             "contacts on relays that won’t prune. A detected local relay is an on-device backup.",
-        style = MaterialTheme.typography.labelSmall,
     )
 }
 
@@ -665,123 +633,161 @@ private fun BlossomSection(
     onAddServer: (String) -> Unit,
     onRemoveServer: (String) -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(vertical = 4.dp)) {
-            if (servers.isEmpty()) {
-                Text(
-                    "No servers — contact photos can't be uploaded until you add one.",
-                    modifier = Modifier.padding(16.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            servers.forEach { server ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        server,
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
+    SettingsGroup("Photo storage (Blossom)") {
+        if (servers.isEmpty()) {
+            InfoRow(
+                index = 0, count = 1,
+                icon = Icons.Outlined.CloudOff,
+                headline = "No photo servers",
+                supporting = "Contact photos can't be uploaded until you add one",
+            )
+        }
+        servers.forEachIndexed { i, server ->
+            SegmentedListItem(
+                shapes = ListItemDefaults.segmentedShapes(index = i, count = servers.size),
+                colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                leadingContent = { Icon(Icons.Outlined.Cloud, contentDescription = null) },
+                trailingContent = {
                     IconButton(onClick = { onRemoveServer(server) }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Remove server")
+                        Icon(Icons.Outlined.Delete, contentDescription = "Remove $server")
                     }
-                }
-                HorizontalDivider()
+                },
+                modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap),
+            ) {
+                Text(server.removePrefix("https://"), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-    }
-
-    var newUrl by remember { mutableStateOf("") }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        OutlinedTextField(
-            value = newUrl,
-            onValueChange = { newUrl = it },
-            modifier = Modifier.weight(1f),
-            singleLine = true,
-            placeholder = { Text("https://blossom.example.com") },
-            label = { Text("Add server") },
+        AddUrlField(
+            placeholder = "Add server (https://…)",
+            addLabel = "Add server",
+            onAdd = onAddServer,
+            modifier = Modifier.padding(top = 8.dp),
         )
-        IconButton(onClick = { onAddServer(newUrl); newUrl = "" }, enabled = newUrl.isNotBlank()) {
-            Icon(Icons.Filled.Add, contentDescription = "Add server")
-        }
     }
-    Text(
+    Footnote(
         "Contact photos are downscaled, encrypted on this device, and uploaded to every server " +
             "here (mirrored for redundancy). Only someone with your key can decrypt them, so a " +
             "server only ever holds ciphertext. Some servers accept uploads only from their own users.",
-        style = MaterialTheme.typography.labelSmall,
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RelayRow(
     relay: RelayConfig,
     connected: Boolean,
+    index: Int,
+    count: Int,
     onToggle: (Boolean) -> Unit,
     onSetDurability: (Durability) -> Unit,
     onRemove: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .background(
-                    color = if (connected) Color(0xFF2E7D32) else MaterialTheme.colorScheme.outlineVariant,
-                    shape = CircleShape,
-                ),
-        )
-        Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
-            Text(
-                relay.url,
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            DurabilityChip(relay.durability, onSetDurability)
+    var menuOpen by remember { mutableStateOf(false) }
+    val state = when {
+        !relay.enabled -> "Off"
+        connected -> "Connected"
+        else -> "Not connected"
+    }
+    Box {
+        SegmentedListItem(
+            onClick = { menuOpen = true },
+            shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
+            colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            leadingContent = {
+                StatusDot(
+                    when {
+                        !relay.enabled -> RelayHealth.CONNECTING
+                        connected -> RelayHealth.ALL
+                        else -> RelayHealth.SOME
+                    },
+                )
+            },
+            supportingContent = { Text("${relay.durability.label()} · $state") },
+            trailingContent = { Switch(checked = relay.enabled, onCheckedChange = onToggle) },
+            modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap),
+        ) {
+            Text(relay.url.removePrefix("wss://"), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Switch(checked = relay.enabled, onCheckedChange = onToggle)
-        IconButton(onClick = onRemove) {
-            Icon(Icons.Filled.Delete, contentDescription = "Remove relay")
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            offset = DpOffset(56.dp, 0.dp),
+            shape = MaterialTheme.shapes.large,
+        ) {
+            if (relay.durability == Durability.LOCAL) {
+                DropdownMenuItem(text = { Text("Local relay on this phone") }, onClick = {}, enabled = false)
+            } else {
+                listOf(Durability.FREE, Durability.PAID, Durability.SELF_HOSTED).forEach { d ->
+                    DropdownMenuItem(
+                        text = { Text(d.label()) },
+                        leadingIcon = {
+                            if (d == relay.durability) Icon(Icons.Filled.Check, contentDescription = "Current")
+                        },
+                        onClick = { onSetDurability(d); menuOpen = false },
+                    )
+                }
+            }
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text("Remove relay", color = MaterialTheme.colorScheme.error) },
+                leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                onClick = { menuOpen = false; onRemove() },
+            )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DurabilityChip(current: Durability, onSet: (Durability) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    // LOCAL is auto-assigned to a detected on-device relay and not user-selectable.
-    val selectable = listOf(Durability.FREE, Durability.PAID, Durability.SELF_HOSTED)
-    Box {
-        AssistChip(
-            onClick = { if (current != Durability.LOCAL) expanded = true },
-            enabled = current != Durability.LOCAL,
-            label = { Text(current.label()) },
-        )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            selectable.forEach { d ->
-                DropdownMenuItem(
-                    text = { Text(d.label()) },
-                    onClick = { onSet(d); expanded = false },
-                )
-            }
+private fun AddUrlField(
+    placeholder: String,
+    addLabel: String,
+    onAdd: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var url by remember { mutableStateOf("") }
+    val submit = {
+        if (url.isNotBlank()) {
+            onAdd(url.trim())
+            url = ""
         }
     }
+    OutlinedTextField(
+        value = url,
+        onValueChange = { url = it },
+        modifier = modifier.fillMaxWidth(),
+        singleLine = true,
+        shape = CircleShape,
+        placeholder = { Text(placeholder) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { submit() }),
+        trailingIcon = {
+            IconButton(onClick = submit, enabled = url.isNotBlank()) {
+                Icon(Icons.Filled.Add, contentDescription = addLabel)
+            }
+        },
+    )
+}
+
+@Composable
+private fun InfoRow(index: Int, count: Int, icon: ImageVector, headline: String, supporting: String) {
+    SegmentedListItem(
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
+        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        leadingContent = { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+        supportingContent = { Text(supporting, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap),
+    ) {
+        Text(headline)
+    }
+}
+
+@Composable
+private fun Footnote(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 24.dp),
+    )
 }
 
 private fun Durability.label(): String = when (this) {
@@ -831,7 +837,12 @@ private fun AvatarShapePicker(selected: AvatarShape, onSelect: (AvatarShape) -> 
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 8.dp),
+        )
         content()
     }
 }
@@ -921,40 +932,43 @@ private fun relayHealth(state: SyncState): RelayHealth {
 }
 
 @Composable
-private fun RelayStatusRow(state: SyncState, index: Int, count: Int, onClick: () -> Unit) {
+private fun RelayStatusRow(state: SyncState, index: Int, count: Int, onClick: (() -> Unit)?) {
     val health = relayHealth(state)
     val total = state.relays.size
     val connected = state.relays.count { it.connected }
     val lastSync = state.lastSyncAtMs?.let {
         DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.SECOND_IN_MILLIS).toString()
     } ?: "never"
-    SegmentedListItem(
-        onClick = onClick,
-        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
-        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        leadingContent = { StatusDot(health) },
-        supportingContent = {
-            Text(
-                "Synced $lastSync · ${state.pendingWrites} pending",
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        trailingContent = if (state.syncing) {
-            { LoadingIndicator(modifier = Modifier.size(24.dp)) }
-        } else {
-            null
-        },
-        modifier = Modifier
-            .padding(bottom = ListItemDefaults.SegmentedGap)
-            .semantics(mergeDescendants = true) {},
-    ) {
+    val shapes = ListItemDefaults.segmentedShapes(index = index, count = count)
+    val colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    val leading: @Composable () -> Unit = { StatusDot(health) }
+    val supporting: @Composable () -> Unit = {
+        Text("Synced $lastSync · ${state.pendingWrites} pending", maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    val trailing: (@Composable () -> Unit)? = if (state.syncing) {
+        { LoadingIndicator(modifier = Modifier.size(24.dp)) }
+    } else {
+        null
+    }
+    val modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap)
+    val title: @Composable () -> Unit = {
         Text(
             when (health) {
                 RelayHealth.CONNECTING -> "Connecting to relays…"
                 RelayHealth.NONE -> "No relays connected"
                 else -> "$connected of $total relays connected"
             },
+        )
+    }
+    if (onClick != null) {
+        SegmentedListItem(
+            onClick = onClick, shapes = shapes, colors = colors, modifier = modifier,
+            leadingContent = leading, supportingContent = supporting, trailingContent = trailing, content = title,
+        )
+    } else {
+        SegmentedListItem(
+            shapes = shapes, colors = colors, modifier = modifier,
+            leadingContent = leading, supportingContent = supporting, trailingContent = trailing, content = title,
         )
     }
 }

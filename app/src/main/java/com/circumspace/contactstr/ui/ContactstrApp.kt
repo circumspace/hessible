@@ -38,11 +38,10 @@ import com.circumspace.contactstr.data.ContactsViewModel
 import com.circumspace.contactstr.data.PasteImport
 import com.circumspace.contactstr.data.VCardIo
 import com.circumspace.contactstr.data.nostr.ProfileViewModel
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import com.circumspace.contactstr.session.SessionViewModel
 import com.circumspace.contactstr.ui.about.AboutScreen
 import com.circumspace.contactstr.ui.about.CreditsScreen
+import com.circumspace.contactstr.ui.scan.ScanScreen
 import com.circumspace.contactstr.ui.settings.SettingsPage
 import com.circumspace.contactstr.ui.detail.AddEditContactScreen
 import com.circumspace.contactstr.ui.detail.ContactDetailScreen
@@ -74,6 +73,7 @@ private object Routes {
     const val EDIT = "edit/{contactId}"
     const val ABOUT = "about"
     const val CREDITS = "credits"
+    const val SCAN = "scan"
 
     fun detail(contactId: String) = "detail/$contactId"
     fun edit(contactId: String) = "edit/$contactId"
@@ -186,8 +186,7 @@ fun ContactstrApp(
     }
 
     // QR contact import: scan → parse as vCard (falls back to the paste grammar) → upsert.
-    val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
-        val content = result.contents ?: return@rememberLauncherForActivityResult
+    val importScanned: (String) -> Unit = { content ->
         scope.launch {
             val imported = withContext(Dispatchers.Default) {
                 runCatching { VCardIo.parse(content.byteInputStream()) }
@@ -203,15 +202,7 @@ fun ContactstrApp(
             showMessage(if (count == 1) "Imported 1 new contact from this phone" else "Imported $count new contacts from this phone")
         }
     }
-    val onScanQr = {
-        scanLauncher.launch(
-            ScanOptions()
-                .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                .setBeepEnabled(false)
-                .setOrientationLocked(false)
-                .setPrompt("Scan a contact QR code"),
-        )
-    }
+    val onScanQr = { navController.navigate(Routes.SCAN) }
 
     // Computed ONCE: if it were reactive to `identity`, creating a key would rebuild the nav
     // graph and reset to LIST, skipping the sign-in screen's backup-key dialog. Screen-to-screen
@@ -349,6 +340,16 @@ fun ContactstrApp(
 
         screen(Routes.CREDITS) {
             CreditsScreen(onBack = { navController.popBackStack() })
+        }
+
+        screen(Routes.SCAN) {
+            ScanScreen(
+                onResult = { content ->
+                    navController.popBackStack()
+                    importScanned(content)
+                },
+                onBack = { navController.popBackStack() },
+            )
         }
     }
 }
