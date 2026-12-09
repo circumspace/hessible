@@ -17,17 +17,38 @@ Nostr relays — readable only with your key, syncable across devices, with no c
 
 ## Screenshots
 
-| Contacts | Contact details | Add a contact |
-| :---: | :---: | :---: |
-| <img src="docs/screenshots/contacts.png" alt="Hessible contact list with search and QR scan" width="280"> | <img src="docs/screenshots/contact-details.png" alt="Contact details in Hessible" width="280"> | <img src="docs/screenshots/add-contact.png" alt="Add contact form in Hessible" width="280"> |
-
-| Nostr-aware contacts | Nostr profile search | Scan a contact QR |
-| :---: | :---: | :---: |
-| <img src="docs/screenshots/nostr-contact.png" alt="Nostr-linked contact in Hessible" width="280"> | <img src="docs/screenshots/nostr-search.png" alt="Searching for a Nostr profile while adding a contact" width="280"> | <img src="docs/screenshots/scan.png" alt="Scanning a contact QR code inside Hessible" width="280"> |
-
-| Settings | Relays | Appearance |
-| :---: | :---: | :---: |
-| <img src="docs/screenshots/settings.png" alt="Settings with relay status in Hessible" width="280"> | <img src="docs/screenshots/relays.png" alt="Relay and photo server management in Hessible" width="280"> | <img src="docs/screenshots/appearance.png" alt="Theme and contact photo shape settings in Hessible" width="280"> |
+<table>
+  <tr>
+    <th width="33%">Contacts</th>
+    <th width="33%">Contact details</th>
+    <th width="33%">Add a contact</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/contacts.png" alt="Hessible contact list with search and QR scan" width="280"></td>
+    <td align="center"><img src="docs/screenshots/contact-details.png" alt="Contact details in Hessible" width="280"></td>
+    <td align="center"><img src="docs/screenshots/add-contact.png" alt="Add contact form in Hessible" width="280"></td>
+  </tr>
+  <tr>
+    <th width="33%">Nostr-aware contacts</th>
+    <th width="33%">Nostr profile search</th>
+    <th width="33%">Scan a contact QR</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/nostr-contact.png" alt="Nostr-linked contact in Hessible" width="280"></td>
+    <td align="center"><img src="docs/screenshots/nostr-search.png" alt="Searching for a Nostr profile while adding a contact" width="280"></td>
+    <td align="center"><img src="docs/screenshots/scan.png" alt="Scanning a contact QR code inside Hessible" width="280"></td>
+  </tr>
+  <tr>
+    <th width="33%">Settings</th>
+    <th width="33%">Relays</th>
+    <th width="33%">Appearance</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/settings.png" alt="Settings with relay status in Hessible" width="280"></td>
+    <td align="center"><img src="docs/screenshots/relays.png" alt="Relay and photo server management in Hessible" width="280"></td>
+    <td align="center"><img src="docs/screenshots/appearance.png" alt="Theme and contact photo shape settings in Hessible" width="280"></td>
+  </tr>
+</table>
 
 ## What it does
 
