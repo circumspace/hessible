@@ -76,7 +76,6 @@ jobs:
             echo "Release tag must be a SemVer tag such as v0.1.0" >&2
             exit 1
           fi
-          git fetch --no-tags origin main
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
             echo "Release tag must point to a commit already merged into main" >&2
             exit 1
